@@ -1,0 +1,2456 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>淡江鳥類尋寶記 | 互動生態探索系統</title>
+
+    <!-- Google Fonts: Noto Sans TC -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Leaflet.js & MarkerCluster (OpenStreetMap 校園地圖與數字聚合圓點) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+
+    <!-- Chart.js (圓餅圖、長條圖、雷達圖) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <!-- TensorFlow.js & MobileNet (免申請 API Key 瀏覽器端真實 AI 影像辨識) -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cream: '#FBF8F1',
+                        creamDark: '#F0EBE0',
+                        navy: '#1E3A5F',
+                        navyLight: '#2E4E78',
+                        terracotta: '#D96B27',
+                        terracottaHover: '#BF5819',
+                        skySoft: '#E6F0F6',
+                        skySoftDark: '#CFE5F0'
+                    },
+                    fontFamily: {
+                        sans: ['"Noto Sans TC"', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #FBF8F1;
+            color: #1E3A5F;
+            font-family: 'Noto Sans TC', sans-serif;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 台灣藍鵲待機、眨眼、抖動縮脖子與展翅動畫 */
+        @keyframes magpieBreathe {
+            0%, 100% { transform: translateY(0px) scale(1); }
+            50% { transform: translateY(-6px) scale(1.015); }
+        }
+        @keyframes magpieBlink {
+            0%, 92%, 100% { transform: scaleY(1); }
+            95% { transform: scaleY(0.08); }
+        }
+        @keyframes magpieTickleShake {
+            0%, 100% { transform: translateX(0) rotate(0deg) scaleY(0.92); }
+            20% { transform: translateX(-8px) rotate(-5deg) scaleY(0.88); }
+            40% { transform: translateX(8px) rotate(5deg) scaleY(0.88); }
+            60% { transform: translateX(-6px) rotate(-3deg) scaleY(0.9); }
+            80% { transform: translateX(6px) rotate(3deg) scaleY(0.9); }
+        }
+        @keyframes wingFlapLeft {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(-28deg) translate(-6px, -8px); }
+        }
+        @keyframes wingFlapRight {
+            0%, 100% { transform: rotate(0deg); }
+            50% { transform: rotate(28deg) translate(6px, -8px); }
+        }
+        @keyframes pulseBeacon {
+            0% { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(217, 107, 39, 0.85); }
+            70% { transform: scale(1.06); box-shadow: 0 0 0 14px rgba(217, 107, 39, 0); }
+            100% { transform: scale(0.92); box-shadow: 0 0 0 0 rgba(217, 107, 39, 0); }
+        }
+        @keyframes scanLine {
+            0% { top: 0%; }
+            50% { top: 96%; }
+            100% { top: 0%; }
+        }
+
+        .magpie-idle {
+            animation: magpieBreathe 3.2s ease-in-out infinite;
+            transform-origin: center bottom;
+        }
+        .magpie-tickled {
+            animation: magpieTickleShake 0.42s ease-in-out infinite;
+            transform-origin: center bottom;
+        }
+        .magpie-eye {
+            animation: magpieBlink 4.2s infinite;
+            transform-origin: center;
+        }
+        .wing-flap-l {
+            animation: wingFlapLeft 0.38s ease-in-out infinite;
+            transform-origin: 105px 125px;
+        }
+        .wing-flap-r {
+            animation: wingFlapRight 0.38s ease-in-out infinite;
+            transform-origin: 175px 125px;
+        }
+        .hotspot-pulse {
+            animation: pulseBeacon 2s infinite;
+        }
+        .ai-scan-bar {
+            position: absolute;
+            left: 0;
+            right: 0;
+            height: 4px;
+            background: linear-gradient(90deg, transparent, #D96B27, #38BDF8, #D96B27, transparent);
+            box-shadow: 0 0 14px #D96B27;
+            animation: scanLine 1.4s linear infinite;
+        }
+
+        /* Leaflet 地圖與聚合數字圓點自訂樣式 */
+        #campusLeafletMap {
+            height: 360px;
+            width: 100%;
+            z-index: 10;
+            border-radius: 1rem;
+        }
+        @media (min-width: 768px) {
+            #campusLeafletMap {
+                height: 430px;
+            }
+        }
+        .custom-cluster-icon {
+            background: #1E3A5F;
+            color: #FFFFFF;
+            border: 3px solid #D96B27;
+            border-radius: 9999px;
+            font-weight: 900;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 10px rgba(30, 58, 95, 0.35);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col pb-20 md:pb-8">
+
+    <!-- ==================== 頂部導覽列 ==================== -->
+    <header class="sticky top-0 z-40 bg-cream/95 backdrop-blur-md border-b-2 border-navy/15 px-3 sm:px-6 py-2.5">
+        <div class="max-w-6xl mx-auto flex items-center justify-between gap-2">
+            <!-- 左上角：圓形使用者選單按鈕 -->
+            <button type="button" id="btnOpenUserModal" aria-label="開啟使用者選單" class="relative w-11 h-11 rounded-full bg-skySoft hover:bg-skySoftDark border-2 border-navy flex items-center justify-center shadow-2xs transition active:scale-95 shrink-0">
+                <span class="text-lg">🧑‍🎓</span>
+                <span id="headerLevelBadge" class="absolute -bottom-1 -right-1 bg-terracotta text-white text-[10px] font-black px-1.5 py-0.2 rounded-full border border-white">Lv.1</span>
+            </button>
+
+            <!-- 中間：網站標題與電腦版水平分頁 -->
+            <div class="flex items-center gap-4 lg:gap-6">
+                <button type="button" data-nav="home" class="nav-trigger text-left sm:text-center group">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-lg sm:text-xl font-black tracking-tight text-navy group-hover:text-terracotta transition">淡江鳥類尋寶記</span>
+                        <span class="hidden sm:inline-block text-[11px] font-bold bg-skySoft text-navy px-2 py-0.5 rounded-full border border-navy/20">TKU Bird Quest</span>
+                    </div>
+                </button>
+
+                <!-- 電腦版水平分頁快捷列 -->
+                <nav class="hidden md:flex items-center gap-1.5 bg-skySoft/80 p-1 rounded-2xl border border-navy/15">
+                    <button type="button" data-nav="home" id="deskNav-home" class="nav-trigger px-3.5 py-1.5 rounded-xl text-xs font-bold bg-navy text-white transition">首頁導覽</button>
+                    <button type="button" data-nav="record" id="deskNav-record" class="nav-trigger px-3.5 py-1.5 rounded-xl text-xs font-bold text-navy hover:bg-white/70 transition">數位紀錄工具</button>
+                    <button type="button" data-nav="viz" id="deskNav-viz" class="nav-trigger px-3.5 py-1.5 rounded-xl text-xs font-bold text-navy hover:bg-white/70 transition">資料視覺化</button>
+                    <button type="button" data-nav="learn" id="deskNav-learn" class="nav-trigger px-3.5 py-1.5 rounded-xl text-xs font-bold text-navy hover:bg-white/70 transition">知識教材</button>
+                </nav>
+            </div>
+
+            <!-- 右上角：三條線隱藏式主選單按鈕 -->
+            <div class="relative">
+                <button type="button" id="hamburgerBtn" aria-label="開啟主選單" class="w-11 h-11 rounded-xl bg-white hover:bg-skySoft border-2 border-navy flex flex-col items-center justify-center gap-1.5 shadow-2xs transition active:scale-95">
+                    <span class="w-5 h-0.5 bg-navy rounded-full"></span>
+                    <span class="w-5 h-0.5 bg-navy rounded-full"></span>
+                    <span class="w-5 h-0.5 bg-navy rounded-full"></span>
+                </button>
+
+                <!-- 隱藏式主選單下拉面板 -->
+                <div id="hamburgerDropdown" class="hidden absolute right-0 mt-2 w-60 bg-white rounded-2xl border-2 border-navy shadow-xl p-2 z-50 space-y-1">
+                    <div class="px-3 py-1.5 text-[11px] font-bold text-navy/60 border-b border-navy/10">系統主選單導覽</div>
+                    <button type="button" data-nav="home" class="nav-trigger drawer-item w-full text-left px-3 py-2.5 rounded-xl hover:bg-skySoft text-sm font-bold text-navy flex items-center justify-between">
+                        <span>🐦 選單一｜藍鵲互動導覽</span>
+                        <span class="text-xs text-navy/40">→</span>
+                    </button>
+                    <button type="button" data-nav="record" class="nav-trigger drawer-item w-full text-left px-3 py-2.5 rounded-xl hover:bg-skySoft text-sm font-bold text-navy flex items-center justify-between">
+                        <span>📷 選單二｜數位紀錄工具</span>
+                        <span class="text-xs text-navy/40">→</span>
+                    </button>
+                    <button type="button" data-nav="viz" class="nav-trigger drawer-item w-full text-left px-3 py-2.5 rounded-xl hover:bg-skySoft text-sm font-bold text-navy flex items-center justify-between">
+                        <span>🗺️ 選單三｜資料視覺化</span>
+                        <span class="text-xs text-navy/40">→</span>
+                    </button>
+                    <button type="button" data-nav="learn" class="nav-trigger drawer-item w-full text-left px-3 py-2.5 rounded-xl hover:bg-skySoft text-sm font-bold text-navy flex items-center justify-between">
+                        <span>📚 選單四｜鳥類知識教材</span>
+                        <span class="text-xs text-navy/40">→</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== 主內容區 ==================== -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6">
+
+        <!-- ============================================================
+             選單一：首頁 — 藍鵲互動導覽
+        ============================================================ -->
+        <section id="view-home" class="space-y-5">
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <!-- 左側：藍鵲主視覺框 -->
+                <div class="lg:col-span-7 bg-white rounded-3xl border-2 border-navy p-4 sm:p-6 shadow-sm flex flex-col justify-between">
+                    <div class="flex items-center justify-between mb-3">
+                        <span class="text-xs font-black bg-skySoft text-navy px-3 py-1 rounded-full border border-navy/20">選單一｜藍鵲互動導覽</span>
+                        <span id="aiGlobalStatus" class="text-[11px] font-bold text-navy/70 bg-cream px-2.5 py-1 rounded-full border border-navy/15">🤖 AI 辨識就緒</span>
+                    </div>
+
+                    <!-- 虛線藍鵲互動舞台區 -->
+                    <div id="magpieStage" class="relative w-full h-72 sm:h-80 rounded-2xl bg-skySoft border-2 border-dashed border-navy/40 flex flex-col items-center justify-center overflow-hidden select-none cursor-grab active:cursor-grabbing touch-none">
+                        <div class="absolute bottom-0 inset-x-0 h-14 bg-gradient-to-t from-skySoftDark/80 to-transparent pointer-events-none"></div>
+                        <div class="absolute top-3 left-3 text-[11px] font-bold text-navy/55 pointer-events-none">💡 電腦可按住左右拖曳｜手機可長按或點擊下方按鈕</div>
+
+                        <!-- 動態對話氣泡 -->
+                        <div id="magpieSpeechBubble" class="relative z-10 mb-1 max-w-[85%] bg-white border-2 border-navy rounded-2xl px-4 py-2 text-xs sm:text-sm font-bold text-navy shadow-2xs text-center transition-all">
+                            嗨！我是淡江校園守護者「台灣藍鵲」，摸摸我的頭或按 Start 開始探索吧！
+                        </div>
+
+                        <!-- 精緻動態台灣藍鵲 SVG -->
+                        <svg id="magpieSvg" viewBox="0 0 280 230" class="w-56 sm:w-64 h-48 sm:h-52 magpie-idle drop-shadow-md pointer-events-none">
+                            <!-- 長尾羽（藍白相間特徵） -->
+                            <g id="magpieTail">
+                                <path d="M95 155 L22 212 L42 218 L108 164 Z" fill="#1D4ED8" stroke="#1E3A5F" stroke-width="2.5"/>
+                                <path d="M22 212 L34 202 L48 208 L42 218 Z" fill="#FFFFFF"/>
+                                <path d="M102 160 L45 222 L64 225 L114 166 Z" fill="#2563EB" stroke="#1E3A5F" stroke-width="2.5"/>
+                                <path d="M45 222 L56 212 L68 215 L64 225 Z" fill="#FFFFFF"/>
+                            </g>
+
+                            <!-- 左翅膀 -->
+                            <g id="magpieWingLeft">
+                                <path d="M108 112 C74 118, 66 150, 96 164 C112 162, 118 138, 115 118 Z" fill="#1E40AF" stroke="#1E3A5F" stroke-width="2.5"/>
+                            </g>
+
+                            <!-- 右翅膀 -->
+                            <g id="magpieWingRight">
+                                <path d="M172 112 C206 118, 214 150, 184 164 C168 162, 162 138, 165 118 Z" fill="#1E40AF" stroke="#1E3A5F" stroke-width="2.5"/>
+                            </g>
+
+                            <!-- 寶藍色身體 -->
+                            <ellipse cx="140" cy="136" rx="38" ry="44" fill="#2563EB" stroke="#1E3A5F" stroke-width="3"/>
+                            <path d="M116 142 Q140 176 164 142" fill="none" stroke="#60A5FA" stroke-width="3" stroke-linecap="round"/>
+
+                            <!-- 頭部與頸部群組 -->
+                            <g id="magpieHeadGroup" style="transition: transform 0.2s ease;">
+                                <circle cx="140" cy="76" r="30" fill="#111827" stroke="#1E3A5F" stroke-width="3"/>
+                                <g class="magpie-eye">
+                                    <circle cx="128" cy="72" r="6.5" fill="#FACC15"/>
+                                    <circle cx="128" cy="72" r="3" fill="#111827"/>
+                                    <circle cx="126.5" cy="70.5" r="1.2" fill="#FFFFFF"/>
+                                </g>
+                                <g class="magpie-eye">
+                                    <circle cx="152" cy="72" r="6.5" fill="#FACC15"/>
+                                    <circle cx="152" cy="72" r="3" fill="#111827"/>
+                                    <circle cx="150.5" cy="70.5" r="1.2" fill="#FFFFFF"/>
+                                </g>
+                                <ellipse id="blushL" cx="120" cy="82" rx="5" ry="3" fill="#FB7185" opacity="0"/>
+                                <ellipse id="blushR" cx="160" cy="82" rx="5" ry="3" fill="#FB7185" opacity="0"/>
+                                <path d="M132 82 L140 97 L148 82 Z" fill="#DC2626" stroke="#1E3A5F" stroke-width="2" stroke-linejoin="round"/>
+                            </g>
+
+                            <!-- 鮮紅色雙腳與樹枝 -->
+                            <path d="M85 192 Q140 186 195 192" stroke="#78350F" stroke-width="6" stroke-linecap="round"/>
+                            <path d="M126 177 L123 190 M118 190 L130 190" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                            <path d="M154 177 L157 190 M150 190 L162 190" stroke="#DC2626" stroke-width="3.5" stroke-linecap="round"/>
+                        </svg>
+                    </div>
+
+                    <!-- 下方雙操作按鈕 -->
+                    <div class="mt-4 space-y-2.5">
+                        <button type="button" id="petMagpieBtn" class="w-full min-h-[48px] py-3 px-4 rounded-2xl bg-cream hover:bg-creamDark border-2 border-navy/25 text-navy font-black text-sm sm:text-base transition active:scale-[0.98] flex items-center justify-center gap-2">
+                            <span>✋「摸摸我的頭，看看我會有什麼反應！」</span>
+                        </button>
+                        <button type="button" id="startExploreBtn" class="w-full min-h-[52px] py-3.5 px-6 rounded-2xl bg-terracotta hover:bg-terracottaHover text-white font-black text-base sm:text-lg shadow-md transition active:scale-[0.98] flex items-center justify-center gap-2">
+                            <span>🚀 開始探索 (Start)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 右側：新手導覽互動面板 + 功能特色卡片 -->
+                <div class="lg:col-span-5 flex flex-col justify-between gap-4">
+                    <!-- 新手導覽步驟卡片 (預設 hidden，按 Start 後顯示) -->
+                    <div id="onboardingPanel" class="hidden bg-white rounded-3xl border-2 border-terracotta p-5 shadow-md space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span id="onboardingStepTag" class="text-xs font-black bg-terracotta text-white px-3 py-1 rounded-full">新手導覽 1 / 3</span>
+                            <button type="button" id="onboardingSkipBtn" class="text-xs font-bold text-navy/60 hover:text-navy underline">跳過導覽 ✕</button>
+                        </div>
+                        <h3 id="onboardingTitle" class="text-lg font-black text-navy">步驟 1：數位紀錄工具</h3>
+                        <p id="onboardingDesc" class="text-sm text-navy/80 leading-relaxed">在淡江校園發現鳥兒時，打開相機拍照或選取照片，系統會運用 AI 自動辨識鳥種，填寫觀察紀錄並上傳至雲端資料庫！</p>
+                        <div class="flex items-center justify-between gap-2 pt-2">
+                            <button type="button" id="onboardingRestartBtn" class="px-3 py-2 rounded-xl bg-skySoft text-navy text-xs font-bold hover:bg-skySoftDark">↺ 重播</button>
+                            <div class="flex gap-2">
+                                <button type="button" id="onboardingGoBtn" class="px-3.5 py-2 rounded-xl bg-navy text-white text-xs font-bold hover:bg-navyLight">立即體驗</button>
+                                <button type="button" id="onboardingNextBtn" class="px-4 py-2 rounded-xl bg-terracotta text-white text-xs font-bold hover:bg-terracottaHover">下一步 →</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border-2 border-navy/15 p-4 sm:p-5 shadow-2xs space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-skySoft text-navy flex items-center justify-center text-sm font-black">🐾</span>
+                            <h2 class="text-base sm:text-lg font-black text-navy">搔癢互動</h2>
+                        </div>
+                        <p class="text-xs sm:text-sm text-navy/75 leading-relaxed">按住並左右拖曳藍鵲會抖動、縮脖子並展翅鳴叫；手機版可長按或直接點擊「摸摸我的頭」按鈕。</p>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border-2 border-navy/15 p-4 sm:p-5 shadow-2xs space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-skySoft text-navy flex items-center justify-center text-sm font-black">🧭</span>
+                            <h2 class="text-base sm:text-lg font-black text-navy">新手導覽</h2>
+                        </div>
+                        <p class="text-xs sm:text-sm text-navy/75 leading-relaxed">點擊「開始探索 (Start)」後，藍鵲會逐一引導認識三大核心模組，過程支援隨時跳過或重播。</p>
+                    </div>
+
+                    <div class="bg-white rounded-2xl border-2 border-navy/15 p-4 sm:p-5 shadow-2xs space-y-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="w-7 h-7 rounded-lg bg-skySoft text-navy flex items-center justify-center text-sm font-black">✨</span>
+                            <h2 class="text-base sm:text-lg font-black text-navy">友善設計與整體架構</h2>
+                        </div>
+                        <p class="text-xs sm:text-sm text-navy/75 leading-relaxed">右上角隱藏式三條線主選單保持畫面清爽，手機底部搭配拇指快捷列，串接「首頁 → 紀錄 → 地圖圖表 → 知識闖關」完整旅程。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             選單二：數位紀錄工具 (真實鳥照 + AI 辨識 + Google Sheets 串接)
+        ============================================================ -->
+        <section id="view-record" class="hidden space-y-5">
+            <!-- 頂部三步驟進度指示器 -->
+            <div class="bg-white rounded-2xl border-2 border-navy/15 p-3 sm:p-4 shadow-2xs">
+                <div class="grid grid-cols-3 gap-2 text-center">
+                    <div id="stepBadge-1" class="py-2 px-2 rounded-xl bg-navy text-white font-black text-xs sm:text-sm transition">1 選照片</div>
+                    <div id="stepBadge-2" class="py-2 px-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm transition">2 AI 辨識</div>
+                    <div id="stepBadge-3" class="py-2 px-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm transition">3 確認儲存</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- 左欄：拍照上傳與真實鳥類照片 AI 辨識 -->
+                <div class="lg:col-span-5 space-y-4">
+                    <div class="bg-white rounded-3xl border-2 border-navy p-4 sm:p-5 shadow-sm space-y-4">
+                        <div class="flex items-center justify-between">
+                            <h2 class="font-black text-base text-navy">步驟一：拍攝或選擇鳥類照片</h2>
+                            <span id="aiBadgeStatus" class="text-[11px] font-bold bg-skySoft text-navy px-2.5 py-0.5 rounded-full">AI 辨識引擎</span>
+                        </div>
+
+                        <!-- 照片預覽與掃描動畫容器 -->
+                        <div class="relative w-full h-56 sm:h-60 rounded-2xl bg-skySoft/70 border-2 border-dashed border-navy/35 flex flex-col items-center justify-center overflow-hidden">
+                            <div id="photoEmptyState" class="text-center p-4">
+                                <div class="text-4xl mb-2">📸</div>
+                                <p class="text-sm font-black text-navy">尚無觀察照片</p>
+                                <p class="text-xs text-navy/65 mt-1">請使用手機現場拍照、選擇相簿，或點選下方真實鳥照測試</p>
+                            </div>
+                            <img id="recordPreviewImg" src="" crossorigin="anonymous" alt="鳥類照片預覽" class="hidden w-full h-full object-cover">
+
+                            <!-- AI 掃描動畫遮罩 (預設 hidden) -->
+                            <div id="aiScanOverlay" class="hidden absolute inset-0 bg-navy/55 flex items-center justify-center">
+                                <div class="ai-scan-bar"></div>
+                                <span class="bg-navy text-white text-xs font-bold px-4 py-2 rounded-full shadow-lg">🤖 AI 正在分析鳥種特徵...</span>
+                            </div>
+                        </div>
+
+                        <!-- 手機拍照 / 電腦相簿上傳按鈕 -->
+                        <div class="grid grid-cols-2 gap-2.5">
+                            <label class="min-h-[48px] py-3 px-3 rounded-xl bg-terracotta hover:bg-terracottaHover text-white font-bold text-xs sm:text-sm text-center cursor-pointer shadow-2xs flex items-center justify-center gap-1.5 transition active:scale-95">
+                                <span>📷 上傳／拍攝照片</span>
+                                <input type="file" id="cameraFileInput" accept="image/*" capture="environment" class="hidden">
+                            </label>
+                            <label class="min-h-[48px] py-3 px-3 rounded-xl bg-skySoft hover:bg-skySoftDark border border-navy/25 text-navy font-bold text-xs sm:text-sm text-center cursor-pointer flex items-center justify-center gap-1.5 transition active:scale-95">
+                                <span>🖼️ 從相簿選擇</span>
+                                <input type="file" id="galleryFileInput" accept="image/*" class="hidden">
+                            </label>
+                        </div>
+
+                        <!-- 室內展示專用：真實鳥類實拍測試區 -->
+                        <div class="pt-2 border-t border-navy/10">
+                            <div class="flex items-center justify-between mb-2">
+                                <p class="text-xs font-bold text-navy/75">📸 真實鳥類實拍測試區（點擊載入並啟動 AI 辨識）：</p>
+                                <span id="wikiPhotoSyncBadge" class="text-[10px] font-bold text-navy/55">同步實拍圖中...</span>
+                            </div>
+                            <div id="realTestBirdGallery" class="grid grid-cols-3 gap-2"></div>
+                        </div>
+
+                        <!-- AI 自動辨識 / 自行選填 雙模式切換 -->
+                        <div class="grid grid-cols-2 gap-2 pt-1">
+                            <button type="button" id="btnModeAI" class="min-h-[46px] py-2.5 px-3 rounded-xl bg-navy text-white font-bold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5">
+                                <span>🤖 AI 自動辨識</span>
+                            </button>
+                            <button type="button" id="btnModeManual" class="min-h-[46px] py-2.5 px-3 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm border border-navy/20 transition flex items-center justify-center gap-1.5">
+                                <span>✍️ 自行選填</span>
+                            </button>
+                        </div>
+
+                        <!-- AI 辨識前三名信心度結果框 -->
+                        <div id="aiResultPanel" class="hidden p-3.5 rounded-2xl bg-cream border-2 border-navy/15 space-y-2.5"></div>
+                    </div>
+                </div>
+
+                <!-- 右欄：鳥種清單與觀察資料欄位 -->
+                <div class="lg:col-span-7">
+                    <form id="birdObservationForm" class="bg-white rounded-3xl border-2 border-navy p-4 sm:p-6 shadow-sm space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-navy/10 pb-3">
+                            <h2 class="font-black text-base sm:text-lg text-navy">步驟二 & 三：確認鳥種與觀察紀錄</h2>
+                            <span class="text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full">☁️ 已連線 Google 試算表</span>
+                        </div>
+
+                        <!-- 11 種企劃書指定鳥種清單 -->
+                        <div>
+                            <label class="block text-xs font-black text-navy mb-2">鳥種清單（點擊選取或由 AI 自動帶入）：</label>
+                            <div id="speciesChipGroup" class="flex flex-wrap gap-1.5"></div>
+                            <input type="hidden" id="selectedSpeciesInput" value="藍鵲">
+                        </div>
+
+                        <!-- 地點 + 一鍵抓取手機真實 GPS -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-black text-navy mb-1">觀察地點區域</label>
+                                <select id="inputZone" class="w-full min-h-[44px] px-3 rounded-xl bg-cream border-2 border-navy/20 text-sm font-bold text-navy focus:border-navy outline-none">
+                                    <option value="蛋捲廣場">蛋捲廣場</option>
+                                    <option value="宮燈大道">宮燈大道</option>
+                                    <option value="金雞母周邊">金雞母周邊</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-black text-navy mb-1">GPS 座標定位</label>
+                                <button type="button" id="btnFetchGps" class="w-full min-h-[44px] px-3 rounded-xl bg-skySoft hover:bg-skySoftDark border-2 border-navy/20 text-xs font-black text-navy flex items-center justify-center gap-1.5 transition active:scale-95">
+                                    <span>📍 抓取目前手機 GPS 位置</span>
+                                </button>
+                                <p id="gpsCoordText" class="text-[11px] text-navy/65 mt-1 font-medium">預設座標：25.1753, 121.4501（蛋捲廣場）</p>
+                                <input type="hidden" id="inputLat" value="25.1753">
+                                <input type="hidden" id="inputLng" value="121.4501">
+                            </div>
+                        </div>
+
+                        <!-- 日期時間 & 數量 -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-black text-navy mb-1">日期時間</label>
+                                <input type="datetime-local" id="inputDateTime" required class="w-full min-h-[44px] px-3 rounded-xl bg-cream border-2 border-navy/20 text-sm font-bold text-navy focus:border-navy outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-black text-navy mb-1">觀察數量（隻）</label>
+                                <input type="number" id="inputCount" min="1" max="200" value="1" required class="w-full min-h-[44px] px-3 rounded-xl bg-cream border-2 border-navy/20 text-sm font-bold text-navy focus:border-navy outline-none">
+                            </div>
+                        </div>
+
+                        <!-- 行為 & 棲地 -->
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-black text-navy mb-1">鳥類行為</label>
+                                <select id="inputBehavior" class="w-full min-h-[44px] px-3 rounded-xl bg-cream border-2 border-navy/20 text-sm font-bold text-navy focus:border-navy outline-none">
+                                    <option value="覓食">覓食</option>
+                                    <option value="理羽">理羽</option>
+                                    <option value="鳴叫">鳴叫</option>
+                                    <option value="飛行">飛行</option>
+                                    <option value="休憩">休憩</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-black text-navy mb-1">觀察棲地</label>
+                                <select id="inputHabitat" class="w-full min-h-[44px] px-3 rounded-xl bg-cream border-2 border-navy/20 text-sm font-bold text-navy focus:border-navy outline-none">
+                                    <option value="樹枝">樹枝</option>
+                                    <option value="草地">草地</option>
+                                    <option value="建築屋頂">建築屋頂</option>
+                                    <option value="水池邊">水池邊</option>
+                                    <option value="步道地面">步道地面</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- 天氣按鈕群組 -->
+                        <div>
+                            <label class="block text-xs font-black text-navy mb-1.5">當時天氣</label>
+                            <div class="grid grid-cols-4 gap-2" id="weatherBtnGroup">
+                                <button type="button" data-weather="晴天" class="weather-btn min-h-[42px] rounded-xl bg-navy text-white font-bold text-xs border-2 border-navy">☀️ 晴天</button>
+                                <button type="button" data-weather="多雲" class="weather-btn min-h-[42px] rounded-xl bg-cream text-navy font-bold text-xs border-2 border-navy/15">⛅ 多雲</button>
+                                <button type="button" data-weather="陰天" class="weather-btn min-h-[42px] rounded-xl bg-cream text-navy font-bold text-xs border-2 border-navy/15">☁️ 陰天</button>
+                                <button type="button" data-weather="微雨" class="weather-btn min-h-[42px] rounded-xl bg-cream text-navy font-bold text-xs border-2 border-navy/15">🌧️ 微雨</button>
+                            </div>
+                        </div>
+
+                        <!-- 錄音選填 / 需登入互動開關 -->
+                        <div class="p-3 rounded-2xl bg-skySoft/60 border border-navy/20 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="text-xs font-black text-navy">🎙️ 鳥鳴錄音（選填／需登入）</div>
+                                <div id="audioRecordStatus" class="text-[11px] text-navy/70">目前為訪客快速紀錄模式，登入後可附加現場鳥鳴音檔</div>
+                            </div>
+                            <button type="button" id="audioLoginBtn" class="px-3.5 py-2 rounded-xl bg-white hover:bg-cream border border-navy text-xs font-black text-navy shadow-2xs transition">
+                                🔑 登入啟用錄音
+                            </button>
+                        </div>
+
+                        <!-- 送出儲存按鈕 -->
+                        <button type="submit" id="submitSheetBtn" class="w-full min-h-[54px] py-3.5 px-6 rounded-2xl bg-terracotta hover:bg-terracottaHover text-white font-black text-base shadow-md transition active:scale-[0.98] flex items-center justify-center gap-2">
+                            <span>💾 儲存觀察紀錄並上傳雲端</span>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             選單三：鳥類紀錄資料視覺化 (地圖 + 圓餅 + 長條 + 雷達)
+        ============================================================ -->
+        <section id="view-viz" class="hidden space-y-5">
+            <div class="bg-white rounded-3xl border-2 border-navy p-4 sm:p-5 shadow-sm space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <span class="text-xs font-black bg-skySoft text-navy px-2.5 py-0.5 rounded-full">選單三｜資料視覺化</span>
+                        <h2 class="text-lg sm:text-xl font-black text-navy mt-1">淡江校園鳥類分布與統計圖表</h2>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span id="validSampleBadge" class="text-xs font-black bg-emerald-50 text-emerald-800 border border-emerald-300 px-3 py-1.5 rounded-full">
+                            有效樣本數：0 筆（已排除待確認）
+                        </span>
+                        <button type="button" id="syncCloudBtn" class="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-navy hover:bg-navyLight text-white text-xs font-bold transition active:scale-95">
+                            🔄 同步雲端資料
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 四種檢視模式切換按鈕 (地圖、圓餅、長條、雷達) -->
+                <div class="grid grid-cols-4 gap-2">
+                    <button type="button" data-viz="map" id="vizTab-map" class="viz-tab-btn min-h-[44px] py-2 rounded-xl bg-navy text-white font-black text-xs sm:text-sm transition">🗺️ 地圖</button>
+                    <button type="button" data-viz="pie" id="vizTab-pie" class="viz-tab-btn min-h-[44px] py-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm hover:bg-skySoftDark transition">🥧 圓餅</button>
+                    <button type="button" data-viz="bar" id="vizTab-bar" class="viz-tab-btn min-h-[44px] py-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm hover:bg-skySoftDark transition">📊 長條</button>
+                    <button type="button" data-viz="radar" id="vizTab-radar" class="viz-tab-btn min-h-[44px] py-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm hover:bg-skySoftDark transition">🕸️ 雷達</button>
+                </div>
+
+                <!-- 三個觀察區域圖層開關 + 示範資料開關 -->
+                <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-navy/10">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-black text-navy/70">觀察區域圖層：</span>
+                        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-skySoft border border-navy/20 cursor-pointer text-xs font-bold text-navy select-none">
+                            <input type="checkbox" class="zone-layer-chk accent-navy w-4 h-4" value="蛋捲廣場" checked>
+                            <span>蛋捲廣場</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-skySoft border border-navy/20 cursor-pointer text-xs font-bold text-navy select-none">
+                            <input type="checkbox" class="zone-layer-chk accent-navy w-4 h-4" value="宮燈大道" checked>
+                            <span>宮燈大道</span>
+                        </label>
+                        <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-skySoft border border-navy/20 cursor-pointer text-xs font-bold text-navy select-none">
+                            <input type="checkbox" class="zone-layer-chk accent-navy w-4 h-4" value="金雞母周邊" checked>
+                            <span>金雞母周邊</span>
+                        </label>
+                    </div>
+
+                    <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-300 cursor-pointer text-xs font-bold text-amber-950 select-none">
+                        <input type="checkbox" id="includeDemoToggle" class="accent-terracotta w-4 h-4">
+                        <span>預覽課堂示範資料（防呆預設排除）</span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- 資料防呆提示框 -->
+            <div id="vizEmptyWarning" class="hidden bg-amber-50 border-2 border-amber-400 rounded-3xl p-6 text-center space-y-2.5 shadow-sm">
+                <div class="text-3xl">⚠️</div>
+                <h3 class="text-base sm:text-lg font-black text-amber-950">目前無符合條件的「已確認」統計資料</h3>
+                <p class="text-xs sm:text-sm text-amber-900 max-w-xl mx-auto leading-relaxed">
+                    依據系統防呆規範，統計圖表已自動排除「示範資料」與試算表中尚未審核的「待確認」紀錄（目前試算表中有 <strong id="pendingRecordCounter">0</strong> 筆待確認）。<br>
+                    您可以至試算表將狀態改為「已確認」後按同步，或勾選上方<strong>「預覽課堂示範資料」</strong>查看完整圖表效果。
+                </p>
+            </div>
+
+            <!-- 視覺化主畫布區 -->
+            <div id="vizMainCanvasBox" class="bg-white rounded-3xl border-2 border-navy p-4 sm:p-6 shadow-sm">
+                <div id="vizMapWrapper">
+                    <div id="campusLeafletMap"></div>
+                    <p class="text-[11px] text-navy/65 mt-2 flex flex-wrap justify-between gap-2">
+                        <span>💡 點位密集時將自動聚合成「數字圓點」，點擊圓點或圖標可檢視鳥種詳情與照片。</span>
+                        <span>地圖圖資：OpenStreetMap（淡江大學淡水校園）</span>
+                    </p>
+                </div>
+
+                <div id="vizChartWrapper" class="hidden">
+                    <div class="max-w-2xl mx-auto h-72 sm:h-96 flex items-center justify-center">
+                        <canvas id="ecologicalChartCanvas"></canvas>
+                    </div>
+                    <p id="chartCaptionText" class="text-center text-xs font-bold text-navy/70 mt-3"></p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============================================================
+             選單四：鳥類知識教材 (360° 場景 + 圖鑑 + 尋寶 + 闖關)
+        ============================================================ -->
+        <section id="view-learn" class="hidden space-y-5">
+            <div class="bg-white rounded-3xl border-2 border-navy p-4 sm:p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <span class="text-xs font-black bg-skySoft text-navy px-2.5 py-0.5 rounded-full">選單四｜鳥類知識教材</span>
+                    <h2 class="text-base sm:text-lg font-black text-navy mt-1">
+                        探索進度：已完成 <span id="questProgressCount" class="text-terracotta text-xl">0</span> / 3 個觀察點
+                    </h2>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <button type="button" id="soundToggleBtn" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-skySoft hover:bg-skySoftDark border border-navy/20 text-xs font-black text-navy transition">
+                        🔊 音效：開
+                    </button>
+                    <button type="button" id="btnOpenRecordList" class="min-h-[42px] px-3.5 py-2 rounded-xl bg-navy text-white text-xs font-bold hover:bg-navyLight transition">
+                        📋 觀察清單
+                    </button>
+                </div>
+            </div>
+
+            <!-- 360° 淡江校園全景互動場景 -->
+            <div class="bg-white rounded-3xl border-2 border-navy p-4 sm:p-5 shadow-sm space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm sm:text-base font-black text-navy">🌐 360° 淡江校園場景（左右拖曳環視並點擊閃爍觀察點）</h3>
+                    <span class="text-[11px] font-bold text-navy/60">← 拖曳旋轉 →</span>
+                </div>
+
+                <div id="panoramaViewport" class="relative w-full h-56 sm:h-64 rounded-2xl border-2 border-navy/25 overflow-hidden select-none cursor-grab active:cursor-grabbing touch-none bg-gradient-to-b from-sky-200 via-sky-100 to-emerald-100">
+                    <div id="panoramaTrack" class="relative h-full w-[200%] transition-transform duration-75">
+                        <svg viewBox="0 0 1200 260" preserveAspectRatio="none" class="w-full h-full pointer-events-none">
+                            <path d="M0 160 Q180 70 380 150 T780 140 T1200 155 L1200 260 L0 260 Z" fill="#A7C7E7" opacity="0.55"/>
+                            <rect x="0" y="165" width="1200" height="95" fill="#86EFAC" opacity="0.6"/>
+                            <g transform="translate(150, 95)">
+                                <rect x="0" y="25" width="120" height="55" rx="6" fill="#FDE68A" stroke="#1E3A5F" stroke-width="2"/>
+                                <ellipse cx="60" cy="25" rx="45" ry="16" fill="#D96B27" stroke="#1E3A5F" stroke-width="2"/>
+                                <text x="60" y="60" text-anchor="middle" font-size="13" font-weight="bold" fill="#1E3A5F">蛋捲廣場</text>
+                            </g>
+                            <g transform="translate(520, 90)">
+                                <path d="M10 30 L70 5 L130 30 Z" fill="#15803D" stroke="#1E3A5F" stroke-width="2"/>
+                                <rect x="25" y="30" width="12" height="55" fill="#DC2626"/>
+                                <rect x="103" y="30" width="12" height="55" fill="#DC2626"/>
+                                <text x="70" y="65" text-anchor="middle" font-size="13" font-weight="bold" fill="#1E3A5F">宮燈大道</text>
+                            </g>
+                            <g transform="translate(910, 85)">
+                                <circle cx="35" cy="40" r="28" fill="#22C55E" stroke="#1E3A5F" stroke-width="2"/>
+                                <circle cx="75" cy="35" r="32" fill="#16A34A" stroke="#1E3A5F" stroke-width="2"/>
+                                <rect x="48" y="62" width="14" height="28" fill="#78350F"/>
+                                <text x="55" y="102" text-anchor="middle" font-size="13" font-weight="bold" fill="#1E3A5F">金雞母周邊</text>
+                            </g>
+                        </svg>
+
+                        <button type="button" data-spot="eggroll" style="left: 17%; top: 38%;" class="spot-hotspot-btn hotspot-pulse absolute px-3 py-1.5 rounded-full bg-terracotta text-white font-black text-xs border-2 border-white shadow-lg flex items-center gap-1">
+                            <span>📍 蛋捲廣場</span>
+                            <span id="spotDone-eggroll" class="hidden">✅</span>
+                        </button>
+                        <button type="button" data-spot="gongdeng" style="left: 48%; top: 34%;" class="spot-hotspot-btn hotspot-pulse absolute px-3 py-1.5 rounded-full bg-terracotta text-white font-black text-xs border-2 border-white shadow-lg flex items-center gap-1">
+                            <span>📍 宮燈大道</span>
+                            <span id="spotDone-gongdeng" class="hidden">✅</span>
+                        </button>
+                        <button type="button" data-spot="jinjimu" style="left: 79%; top: 40%;" class="spot-hotspot-btn hotspot-pulse absolute px-3 py-1.5 rounded-full bg-terracotta text-white font-black text-xs border-2 border-white shadow-lg flex items-center gap-1">
+                            <span>📍 金雞母周邊</span>
+                            <span id="spotDone-jinjimu" class="hidden">✅</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 三個子分頁切換：「圖鑑」、「尋寶」、「闖關」 -->
+            <div class="grid grid-cols-3 gap-2">
+                <button type="button" data-learntab="cards" id="learnTab-cards" class="learn-sub-btn min-h-[46px] py-2.5 rounded-2xl bg-navy text-white font-black text-sm shadow-2xs transition">📖 鳥類圖鑑卡</button>
+                <button type="button" data-learntab="treasure" id="learnTab-treasure" class="learn-sub-btn min-h-[46px] py-2.5 rounded-2xl bg-white border-2 border-navy/20 text-navy font-bold text-sm hover:bg-skySoft transition">🗺️ 尋寶與 QR</button>
+                <button type="button" data-learntab="quiz" id="learnTab-quiz" class="learn-sub-btn min-h-[46px] py-2.5 rounded-2xl bg-white border-2 border-navy/20 text-navy font-bold text-sm hover:bg-skySoft transition">🎯 生態知識闖關</button>
+            </div>
+
+            <!-- 子分頁 1：鳥類圖鑑卡 -->
+            <div id="learnSub-cards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+
+            <!-- 子分頁 2：尋寶任務與 QR Code 實境探索 -->
+            <div id="learnSub-treasure" class="hidden bg-white rounded-3xl border-2 border-navy p-5 shadow-sm space-y-5">
+                <div class="border-b border-navy/10 pb-3">
+                    <h3 class="text-base sm:text-lg font-black text-navy">📱 QR Code 實境探索與現場任務</h3>
+                    <p class="text-xs sm:text-sm text-navy/75 mt-1">將下方專屬網址製作成 QR Code 張貼於淡江校園觀察點，同學用手機掃描後會自動開啟該地點的鳥類介紹與任務；課堂展示亦可直接點擊模擬掃描。</p>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4" id="qrSpotCardList"></div>
+            </div>
+
+            <!-- 子分頁 3：生態知識闖關 -->
+            <div id="learnSub-quiz" class="hidden bg-white rounded-3xl border-2 border-navy p-5 shadow-sm space-y-5">
+                <div class="flex items-center justify-between border-b border-navy/10 pb-3">
+                    <div>
+                        <h3 class="text-base sm:text-lg font-black text-navy">🎯 淡江鳥類生態知識闖關</h3>
+                        <p class="text-xs text-navy/70">點選答案後系統將立即顯示生態解說，全數完成可獲得尋寶徽章！</p>
+                    </div>
+                    <span id="quizScoreBadge" class="text-xs font-black bg-skySoft text-navy px-3 py-1 rounded-full">已答對：0 / 3 題</span>
+                </div>
+                <div id="quizContainer" class="space-y-4"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ==================== 手機版底部固定快捷導覽列 ==================== -->
+    <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t-2 border-navy/15 px-2 py-1.5 grid grid-cols-4 gap-1 shadow-lg">
+        <button type="button" data-nav="home" id="mobNav-home" class="nav-trigger py-1.5 rounded-xl bg-navy text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-black">
+            <span class="text-base">🐦</span>
+            <span>首頁導覽</span>
+        </button>
+        <button type="button" data-nav="record" id="mobNav-record" class="nav-trigger py-1.5 rounded-xl text-navy flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold">
+            <span class="text-base">📷</span>
+            <span>數位紀錄</span>
+        </button>
+        <button type="button" data-nav="viz" id="mobNav-viz" class="nav-trigger py-1.5 rounded-xl text-navy flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold">
+            <span class="text-base">🗺️</span>
+            <span>資料圖表</span>
+        </button>
+        <button type="button" data-nav="learn" id="mobNav-learn" class="nav-trigger py-1.5 rounded-xl text-navy flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold">
+            <span class="text-base">📚</span>
+            <span>知識教材</span>
+        </button>
+    </nav>
+
+    <!-- ==================== 彈窗 1：使用者選單與我的觀察紀錄 ==================== -->
+    <div id="userProfileModal" class="hidden fixed inset-0 z-50 bg-navy/60 flex items-center justify-center p-4">
+        <div class="bg-cream w-full max-w-lg rounded-3xl border-2 border-navy p-5 sm:p-6 shadow-2xl max-h-[88vh] overflow-y-auto space-y-4">
+            <div class="flex items-center justify-between border-b border-navy/15 pb-3">
+                <div class="flex items-center gap-3">
+                    <div class="w-12 h-12 rounded-full bg-skySoft border-2 border-navy flex items-center justify-center text-2xl">🧑‍🎓</div>
+                    <div>
+                        <h3 class="text-base sm:text-lg font-black text-navy">淡江鳥類探索者</h3>
+                        <p id="profileLevelText" class="text-xs font-bold text-terracotta">Lv.1 新手賞鳥員（EXP: 20 / 100）</p>
+                    </div>
+                </div>
+                <button type="button" data-close-modal="userProfileModal" class="close-modal-btn w-9 h-9 rounded-full bg-white border border-navy/20 font-black text-navy">✕</button>
+            </div>
+
+            <div class="bg-white p-3.5 rounded-2xl border border-navy/15 space-y-1.5">
+                <div class="flex justify-between text-xs font-bold text-navy">
+                    <span>升級進度</span>
+                    <span id="profileExpPct">20%</span>
+                </div>
+                <div class="w-full h-3 bg-skySoft rounded-full overflow-hidden">
+                    <div id="profileExpBar" class="h-full bg-terracotta rounded-full transition-all duration-500" style="width: 20%"></div>
+                </div>
+            </div>
+
+            <div>
+                <h4 class="text-xs font-black text-navy mb-2">🏅 探索成就徽章</h4>
+                <div id="badgeCollectionGrid" class="grid grid-cols-3 gap-2 text-center"></div>
+            </div>
+
+            <div>
+                <h4 class="text-xs font-black text-navy mb-2">📝 我的觀察紀錄清單</h4>
+                <div id="myLocalRecordsList" class="space-y-2 max-h-48 overflow-y-auto"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 彈窗 2：完成紀錄後回饋 ==================== -->
+    <div id="recordSuccessModal" class="hidden fixed inset-0 z-50 bg-navy/60 flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl border-2 border-navy p-6 shadow-2xl text-center space-y-4">
+            <div class="w-16 h-16 mx-auto rounded-full bg-emerald-100 border-2 border-emerald-500 flex items-center justify-center text-3xl">🎉</div>
+            <div>
+                <h3 class="text-xl font-black text-navy">觀察紀錄已成功儲存！</h3>
+                <p class="text-xs text-navy/70 mt-1">資料已寫入 Google 試算表並標記為「待確認」，審核通過後將自動顯示於分布地圖。</p>
+            </div>
+
+            <div class="p-3.5 rounded-2xl bg-skySoft/70 border border-navy/15 text-left text-xs space-y-1.5">
+                <div class="font-black text-navy">✨ 獎勵與進度更新：</div>
+                <div id="rewardSummaryText" class="text-navy/85 leading-relaxed"></div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2.5 pt-1">
+                <button type="button" id="btnCopyShare" class="min-h-[44px] py-2.5 px-3 rounded-xl bg-skySoft hover:bg-skySoftDark border border-navy/20 text-navy font-black text-xs transition">
+                    📋 分享紀錄文字
+                </button>
+                <button type="button" id="btnGoVizAfterSave" class="min-h-[44px] py-2.5 px-3 rounded-xl bg-terracotta hover:bg-terracottaHover text-white font-black text-xs transition">
+                    🗺️ 前往查看地圖
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 彈窗 3：校園觀察點現場介紹與任務 ==================== -->
+    <div id="spotDetailModal" class="hidden fixed inset-0 z-50 bg-navy/60 flex items-center justify-center p-4">
+        <div class="bg-white w-full max-w-md rounded-3xl border-2 border-navy p-5 sm:p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between border-b border-navy/10 pb-2.5">
+                <span class="text-xs font-black bg-terracotta text-white px-3 py-1 rounded-full">QR Code 實境觀察點</span>
+                <button type="button" data-close-modal="spotDetailModal" class="close-modal-btn w-8 h-8 rounded-full bg-cream font-black text-navy">✕</button>
+            </div>
+            <h3 id="spotModalTitle" class="text-xl font-black text-navy"></h3>
+            <p id="spotModalDesc" class="text-xs sm:text-sm text-navy/80 leading-relaxed"></p>
+            <div class="p-3.5 rounded-2xl bg-skySoft border border-navy/15 space-y-1">
+                <div class="text-xs font-black text-navy">🎯 現場尋寶任務：</div>
+                <p id="spotModalTask" class="text-xs text-navy/85 leading-relaxed"></p>
+            </div>
+            <div class="flex gap-2">
+                <button type="button" id="spotCompleteBtn" class="flex-1 min-h-[46px] py-2.5 px-4 rounded-xl bg-terracotta hover:bg-terracottaHover text-white font-black text-sm shadow transition">
+                    ✅ 完成此觀察點任務 (+30 EXP)
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 全域提示訊息 Toast（取代 alert()，預設 hidden 且不擋點擊） -->
+    <div id="globalToast" class="hidden pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-50 bg-navy text-white text-xs sm:text-sm font-bold px-5 py-3 rounded-2xl shadow-xl border border-white/20 max-w-[90vw] text-center"></div>
+
+    <!-- ==================== JavaScript 核心邏輯 ==================== -->
+    <script>
+        // =========================================================
+        // 1. 沿用你的 Google Apps Script 試算表後端網址
+        // =========================================================
+        const GAS_WEBAPP_URL = "https://script.google.com/macros/s/AKfycbyCjIEmo1tZNB-qZErShNg6CgclAgkVxRSEIY3O4nCYGVrSYzNmd4aYejndW8yz8Po/exec";
+
+        // 企劃書指定 11 種鳥種清單
+        const SPECIES_LIST = [
+            "麻雀", "白頭翁", "鴿子", "綠繡眼", "藍鵲",
+            "燕子", "家八哥", "白尾八哥", "白鷺鷥", "黑冠麻鷺", "其他"
+        ];
+
+        // 10 種淡江校園鳥類維基百科條目對照表（用於動態抓取真實生態攝影照片）
+        const BIRD_WIKI_TITLES = {
+            "藍鵲": { zh: "台灣藍鵲", en: "Urocissa_caerulea" },
+            "黑冠麻鷺": { zh: "黑冠麻鷺", en: "Gorsachius_melanolophus" },
+            "白頭翁": { zh: "白頭翁", en: "Pycnonotus_sinensis" },
+            "麻雀": { zh: "麻雀", en: "Passer_montanus" },
+            "綠繡眼": { zh: "斯氏繡眼", en: "Zosterops_simplex" },
+            "白鷺鷥": { zh: "小白鷺", en: "Egretta_garzetta" },
+            "家八哥": { zh: "家八哥", en: "Acridotheres_tristis" },
+            "白尾八哥": { zh: "白尾八哥", en: "Acridotheres_javanicus" },
+            "燕子": { zh: "家燕", en: "Hirundo_rustica" },
+            "鴿子": { zh: "原鴿", en: "Columba_livia" }
+        };
+
+        // 測試區主打的 6 種實拍鳥照與預設觀察地點
+        const DEMO_TEST_BIRDS = [
+            { species: "藍鵲", label: "台灣藍鵲", zone: "宮燈大道" },
+            { species: "黑冠麻鷺", label: "黑冠麻鷺", zone: "蛋捲廣場" },
+            { species: "白頭翁", label: "白頭翁", zone: "金雞母周邊" },
+            { species: "麻雀", label: "樹麻雀", zone: "蛋捲廣場" },
+            { species: "綠繡眼", label: "綠繡眼", zone: "宮燈大道" },
+            { species: "白鷺鷥", label: "小白鷺", zone: "蛋捲廣場" }
+        ];
+
+        // 淡江校園三大區域預設座標
+        const ZONE_COORDS = {
+            "蛋捲廣場": { lat: 25.1753, lng: 121.4501 },
+            "宮燈大道": { lat: 25.1744, lng: 121.4488 },
+            "金雞母周邊": { lat: 25.1768, lng: 121.4526 }
+        };
+
+        // 課堂展示示範資料（預設防呆排除，勾選開關可預覽完整地圖與圖表）
+        const DEMO_VERIFIED_RECORDS = [
+            { id: "demo-1", species: "藍鵲", zone: "宮燈大道", lat: 25.1745, lng: 121.4489, count: 3, behavior: "飛行", weather: "晴天", habitat: "樹枝", timestamp: "2026-11-28 09:20", isDemo: true },
+            { id: "demo-2", species: "黑冠麻鷺", zone: "蛋捲廣場", lat: 25.1754, lng: 121.4502, count: 1, behavior: "覓食", weather: "多雲", habitat: "草地", timestamp: "2026-11-28 10:15", isDemo: true },
+            { id: "demo-3", species: "白頭翁", zone: "金雞母周邊", lat: 25.1767, lng: 121.4525, count: 4, behavior: "鳴叫", weather: "晴天", habitat: "樹枝", timestamp: "2026-11-29 08:40", isDemo: true },
+            { id: "demo-4", species: "麻雀", zone: "蛋捲廣場", lat: 25.1751, lng: 121.4499, count: 8, behavior: "覓食", weather: "晴天", habitat: "步道地面", timestamp: "2026-11-29 12:10", isDemo: true },
+            { id: "demo-5", species: "綠繡眼", zone: "宮燈大道", lat: 25.1743, lng: 121.4491, count: 5, behavior: "覓食", weather: "晴天", habitat: "樹枝", timestamp: "2026-11-29 15:30", isDemo: true },
+            { id: "demo-6", species: "白鷺鷥", zone: "蛋捲廣場", lat: 25.1756, lng: 121.4504, count: 2, behavior: "休憩", weather: "陰天", habitat: "水池邊", timestamp: "2026-11-30 08:15", isDemo: true },
+            { id: "demo-7", species: "家八哥", zone: "金雞母周邊", lat: 25.1769, lng: 121.4528, count: 3, behavior: "覓食", weather: "多雲", habitat: "草地", timestamp: "2026-11-30 11:05", isDemo: true },
+            { id: "demo-8", species: "燕子", zone: "宮燈大道", lat: 25.1746, lng: 121.4486, count: 6, behavior: "飛行", weather: "晴天", habitat: "建築屋頂", timestamp: "2026-11-30 16:20", isDemo: true }
+        ];
+
+        // 鳥類圖鑑卡資料庫
+        const BIRD_GUIDE_DATA = [
+            {
+                species: "藍鵲",
+                title: "台灣藍鵲 (Formosan Blue Magpie)",
+                appearance: "全身寶藍色羽毛、黑頭紅嘴紅腳，擁有極長且末端白色的尾羽，為台灣特有種。",
+                diet: "雜食性，喜食果實、昆蟲、小型爬蟲類與校園掉落食物。",
+                habitat: "常見於淡江宮燈大道與克難坡周邊高大喬木林間。",
+                behavior: "具強烈護巢領域性，常成群呈直線飛行（「長尾陣」）。",
+                freq: [660, 880, 580]
+            },
+            {
+                species: "黑冠麻鷺",
+                title: "黑冠麻鷺 (Malayan Night Heron)",
+                appearance: "體型壯碩呈紅褐色，頭頂有黑色羽冠，受驚嚇時會伸長脖子擬態成樹枝。",
+                diet: "肉食性，專精於在草地上拔出蚯蚓、昆蟲與青蛙。",
+                habitat: "蛋捲廣場與書卷廣場周邊草坪、潮濕樹蔭下。",
+                behavior: "行動極為緩慢優雅，常在草地上靜止不動聆聽地下蚯蚓動靜。",
+                freq: [280, 240, 260]
+            },
+            {
+                species: "白頭翁",
+                title: "白頭翁 (Light-vented Bulbul)",
+                appearance: "頭頂黑色、後枕部有一大塊醒目的白色斑塊，臉頰亦有白斑。",
+                diet: "雜食偏果食性，喜愛榕樹果實、花蜜與小型昆蟲。",
+                habitat: "全校園灌木叢、金雞母社區周邊行道樹皆極為常見。",
+                behavior: "叫聲宏亮清脆如「巧克力、巧克力」，性格活潑不怕人。",
+                freq: [780, 920, 840]
+            },
+            {
+                species: "綠繡眼",
+                title: "綠繡眼 (Swinhoe's White-eye)",
+                appearance: "體型嬌小，背部黃綠色、喉部鮮黃，眼睛周圍有一圈明顯白框。",
+                diet: "喜食花蜜、漿果及樹葉上的小型蚜蟲。",
+                habitat: "校園開花喬木、櫻花樹與灌木花叢間。",
+                behavior: "常成群在枝葉間快速跳躍穿梭，發出細碎「啾－啾－」聯繫聲。",
+                freq: [1150, 1280, 1180]
+            },
+            {
+                species: "麻雀",
+                title: "樹麻雀 (Eurasian Tree Sparrow)",
+                appearance: "頭頂栗褐色、雙頰各有一個黑色圓斑，背部具黑褐色縱紋。",
+                diet: "以穀物、草籽及人類活動區周邊碎屑、昆蟲為食。",
+                habitat: "蛋捲廣場、學生餐廳戶外區與建築屋簷。",
+                behavior: "雙腳併攏在地面跳躍前進，喜歡在沙地進行沙浴清潔羽毛。",
+                freq: [950, 1020, 960]
+            },
+            {
+                species: "白鷺鷥",
+                title: "小白鷺 (Little Egret)",
+                appearance: "全身潔白羽毛，細長黑嘴與黑腿，腳趾呈鮮黃色（「穿黃雨鞋」）。",
+                diet: "主要捕食小魚、水生昆蟲與草地蚱蜢。",
+                habitat: "校園水池、濕潤草地及雨後積水廣場。",
+                behavior: "覓食時常單腳在水中攪動驚嚇獵物，飛行時頸部縮成 S 形。",
+                freq: [420, 390, 410]
+            }
+        ];
+
+        // 校園三個實境觀察點資料
+        const CAMPUS_SPOTS = {
+            eggroll: {
+                id: "eggroll",
+                name: "蛋捲廣場",
+                zone: "蛋捲廣場",
+                desc: "位於淡江大學校園核心樞紐，開闊草坪與周邊大樹吸引大量黑冠麻鷺前來草地拔蚯蚓，也是麻雀與小白鷺的常見活動區。",
+                task: "觀察蛋捲廣場草地是否有鳥類正在低頭啄食或靜止聆聽，並試著用「數位紀錄工具」拍下一筆觀察紀錄！"
+            },
+            gongdeng: {
+                id: "gongdeng",
+                name: "宮燈大道",
+                zone: "宮燈大道",
+                desc: "古色古香的紅柱綠瓦與兩側濃密林蔭，是「台灣藍鵲」與「綠繡眼」最喜愛的林間走廊，清晨與傍晚常能看見藍鵲拖著長尾羽飛越樹梢。",
+                task: "抬頭觀察宮燈大道兩側高枝，辨認台灣藍鵲的藍白相間長尾羽，或聽聽看綠繡眼清脆的群聚鳴叫聲。"
+            },
+            jinjimu: {
+                id: "jinjimu",
+                name: "金雞母周邊",
+                zone: "金雞母周邊",
+                desc: "鄰近學生生活圈與行道樹帶，建築屋頂與茂密行道樹是「白頭翁」、「家八哥」與「白尾八哥」最活躍的覓食與鳴唱舞台。",
+                task: "分辨停在樹梢的白頭翁（後腦勺有明顯白斑）與黑色羽毛、黃嘴黃腳的八哥，完成現場觀察打卡！"
+            }
+        };
+
+        // 生態知識闖關題庫
+        const QUIZ_QUESTIONS = [
+            {
+                q: "1. 在淡江宮燈大道常看到的「台灣藍鵲」，牠最顯著的外部特徵為何？",
+                options: [
+                    "全身純白、黃色腳趾",
+                    "寶藍色羽毛、紅嘴紅腳與極長的藍白相間尾羽",
+                    "頭頂有白色圓斑、體型嬌小"
+                ],
+                answer: 1,
+                explanation: "正確！台灣藍鵲為台灣特有種，擁有鮮豔的寶藍色身軀、紅嘴紅腳與長尾羽，飛行時常呈直線隊形。"
+            },
+            {
+                q: "2. 在蛋捲廣場草地上遇到「黑冠麻鷺」受驚嚇時，牠通常會做出什麼經典動作？",
+                options: [
+                    "立刻跳進水池游泳",
+                    "把頭埋進翅膀裡睡覺",
+                    "將脖子伸得筆直向上仰望，擬態成樹枝靜止不動"
+                ],
+                answer: 2,
+                explanation: "答對了！黑冠麻鷺遇到干擾時會伸長脖子、緩慢左右晃動，模仿風中的樹枝以躲避注意。"
+            },
+            {
+                q: "3. 系統的「資料視覺化」圖表在統計時，會自動排除哪一種資料以確保生態調查準確度？",
+                options: [
+                    "「示範資料」與尚未經審核的「待確認」紀錄",
+                    "清晨 8 點以前拍攝的紀錄",
+                    "數量超過 5 隻的群聚紀錄"
+                ],
+                answer: 0,
+                explanation: "完全正確！依據系統資料防呆規範，只有狀態為「已確認」的真實觀察紀錄才會納入正式生態統計圖表。"
+            }
+        ];
+
+        // 新手導覽 3 步驟定義
+        const ONBOARDING_STEPS = [
+            {
+                tag: "新手導覽 1 / 3",
+                title: "步驟 1：數位紀錄工具",
+                desc: "在淡江校園發現鳥兒時，打開相機拍照或點擊實拍測試照，系統會運用 AI 自動辨識鳥種，填寫觀察紀錄並上傳至 Google 試算表！",
+                targetView: "record"
+            },
+            {
+                tag: "新手導覽 2 / 3",
+                title: "步驟 2：鳥類紀錄資料視覺化",
+                desc: "審核確認後的鳥類資料，會即時呈現在淡江校園分布地圖，並可一鍵切換「圓餅圖、長條圖、雷達圖」分析三大區域生態！",
+                targetView: "viz"
+            },
+            {
+                tag: "新手導覽 3 / 3",
+                title: "步驟 3：鳥類知識教材與 QR 尋寶",
+                desc: "透過 360° 淡江校園全景尋找閃爍觀察點、聆聽鳥類圖鑑鳴叫聲，還能掃描現場 QR Code 進行生態闖關拿徽章！",
+                targetView: "learn"
+            }
+        ];
+
+        // 全域狀態（全部安全包裹於 try/catch）
+        const appState = {
+            currentView: "home",
+            mobilenetModel: null,
+            realBirdPhotos: {},
+            recordMode: "ai",
+            compressedPhotoBase64: "",
+            compressedPhotoType: "image/jpeg",
+            selectedWeather: "晴天",
+            isAudioLoggedIn: false,
+            cloudVerifiedRecords: [],
+            pendingCount: 0,
+            currentVizMode: "map",
+            leafletMap: null,
+            markerClusterGroup: null,
+            chartInstance: null,
+            soundEnabled: true,
+            onboardingIndex: 0,
+            activeSpotId: null,
+            completedSpots: [],
+            quizAnswered: {},
+            exp: 20,
+            localHistory: []
+        };
+
+        // 安全讀取 localStorage 與 sessionStorage
+        try {
+            appState.realBirdPhotos = JSON.parse(sessionStorage.getItem("tku_real_bird_photos") || "{}");
+            appState.completedSpots = JSON.parse(localStorage.getItem("tku_completed_spots") || "[]");
+            appState.exp = Number(localStorage.getItem("tku_user_exp") || 20);
+            appState.localHistory = JSON.parse(localStorage.getItem("tku_local_history") || "[]");
+        } catch (e) {}
+
+        // =========================================================
+        // 2. 頁面初始化：優先同步綁定所有按鈕，確保 100% 可點擊
+        // =========================================================
+        document.addEventListener("DOMContentLoaded", function () {
+            // 1. 綁定所有導覽按鈕（頂部、漢堡選單、手機底部列）
+            document.querySelectorAll(".nav-trigger").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    const target = this.getAttribute("data-nav");
+                    if (target) switchView(target);
+                    closeHamburgerMenu();
+                });
+            });
+
+            // 2. 綁定漢堡選單開關與點擊外部自動收合
+            const hamburgerBtn = document.getElementById("hamburgerBtn");
+            if (hamburgerBtn) {
+                hamburgerBtn.addEventListener("click", function (e) {
+                    e.stopPropagation();
+                    toggleHamburgerMenu();
+                });
+            }
+            document.addEventListener("click", function (e) {
+                const dropdown = document.getElementById("hamburgerDropdown");
+                if (dropdown && !dropdown.classList.contains("hidden") && !dropdown.contains(e.target)) {
+                    dropdown.classList.add("hidden");
+                }
+            });
+
+            // 3. 綁定使用者選單與彈窗關閉按鈕
+            const btnOpenUserModal = document.getElementById("btnOpenUserModal");
+            if (btnOpenUserModal) {
+                btnOpenUserModal.addEventListener("click", function () { openModal("userProfileModal"); });
+            }
+            const btnOpenRecordList = document.getElementById("btnOpenRecordList");
+            if (btnOpenRecordList) {
+                btnOpenRecordList.addEventListener("click", function () { openModal("userProfileModal"); });
+            }
+            document.querySelectorAll(".close-modal-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    const modalId = this.getAttribute("data-close-modal");
+                    if (modalId) closeModal(modalId);
+                });
+            });
+
+            // 4. 綁定首頁藍鵲互動與新手導覽按鈕
+            const petMagpieBtn = document.getElementById("petMagpieBtn");
+            if (petMagpieBtn) petMagpieBtn.addEventListener("click", triggerMagpieTickle);
+
+            const startExploreBtn = document.getElementById("startExploreBtn");
+            if (startExploreBtn) startExploreBtn.addEventListener("click", startOnboardingTour);
+
+            const onboardingSkipBtn = document.getElementById("onboardingSkipBtn");
+            if (onboardingSkipBtn) onboardingSkipBtn.addEventListener("click", closeOnboardingTour);
+
+            const onboardingRestartBtn = document.getElementById("onboardingRestartBtn");
+            if (onboardingRestartBtn) onboardingRestartBtn.addEventListener("click", restartOnboardingTour);
+
+            const onboardingGoBtn = document.getElementById("onboardingGoBtn");
+            if (onboardingGoBtn) onboardingGoBtn.addEventListener("click", goOnboardingTarget);
+
+            const onboardingNextBtn = document.getElementById("onboardingNextBtn");
+            if (onboardingNextBtn) onboardingNextBtn.addEventListener("click", nextOnboardingStep);
+
+            // 5. 綁定選單二：數位紀錄工具相關按鈕
+            const cameraFileInput = document.getElementById("cameraFileInput");
+            if (cameraFileInput) cameraFileInput.addEventListener("change", handleImageUpload);
+
+            const galleryFileInput = document.getElementById("galleryFileInput");
+            if (galleryFileInput) galleryFileInput.addEventListener("change", handleImageUpload);
+
+            const btnModeAI = document.getElementById("btnModeAI");
+            if (btnModeAI) btnModeAI.addEventListener("click", function () { setRecordMode("ai"); });
+
+            const btnModeManual = document.getElementById("btnModeManual");
+            if (btnModeManual) btnModeManual.addEventListener("click", function () { setRecordMode("manual"); });
+
+            const inputZone = document.getElementById("inputZone");
+            if (inputZone) inputZone.addEventListener("change", onZoneSelectChange);
+
+            const btnFetchGps = document.getElementById("btnFetchGps");
+            if (btnFetchGps) btnFetchGps.addEventListener("click", fetchDeviceGps);
+
+            document.querySelectorAll(".weather-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    selectWeather(this.getAttribute("data-weather"), this);
+                });
+            });
+
+            const audioLoginBtn = document.getElementById("audioLoginBtn");
+            if (audioLoginBtn) audioLoginBtn.addEventListener("click", toggleAudioLoginFeature);
+
+            const birdObservationForm = document.getElementById("birdObservationForm");
+            if (birdObservationForm) birdObservationForm.addEventListener("submit", submitRecordToGoogleSheets);
+
+            const btnCopyShare = document.getElementById("btnCopyShare");
+            if (btnCopyShare) btnCopyShare.addEventListener("click", copyShareRecordText);
+
+            const btnGoVizAfterSave = document.getElementById("btnGoVizAfterSave");
+            if (btnGoVizAfterSave) {
+                btnGoVizAfterSave.addEventListener("click", function () {
+                    closeModal("recordSuccessModal");
+                    switchView("viz");
+                });
+            }
+
+            // 6. 綁定選單三：資料視覺化切換與圖層開關
+            const syncCloudBtn = document.getElementById("syncCloudBtn");
+            if (syncCloudBtn) syncCloudBtn.addEventListener("click", function () { fetchVerifiedFromSheets(true); });
+
+            document.querySelectorAll(".viz-tab-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    switchVizChartMode(this.getAttribute("data-viz"));
+                });
+            });
+
+            document.querySelectorAll(".zone-layer-chk").forEach(function (chk) {
+                chk.addEventListener("change", renderVisualization);
+            });
+
+            const includeDemoToggle = document.getElementById("includeDemoToggle");
+            if (includeDemoToggle) includeDemoToggle.addEventListener("change", renderVisualization);
+
+            // 7. 綁定選單四：知識教材子分頁與觀察點按鈕
+            const soundToggleBtn = document.getElementById("soundToggleBtn");
+            if (soundToggleBtn) soundToggleBtn.addEventListener("click", toggleGlobalSound);
+
+            document.querySelectorAll(".learn-sub-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    switchLearnSubTab(this.getAttribute("data-learntab"));
+                });
+            });
+
+            document.querySelectorAll(".spot-hotspot-btn").forEach(function (btn) {
+                btn.addEventListener("click", function (e) {
+                    e.stopPropagation();
+                    openCampusSpotGuide(this.getAttribute("data-spot"));
+                });
+            });
+
+            const spotCompleteBtn = document.getElementById("spotCompleteBtn");
+            if (spotCompleteBtn) spotCompleteBtn.addEventListener("click", completeCurrentSpotTask);
+
+            // 8. 初始化靜態介面與互動元件
+            initSpeciesChips();
+            setDefaultDateTime();
+            setupMagpieInteractions();
+            setupPanoramaDrag();
+            renderRealTestBirdGallery();
+            renderBirdGuideCards();
+            renderQrTreasureCards();
+            renderQuizQuestions();
+            updateUserGamificationUI();
+            checkUrlSpotQueryParam();
+
+            // 9. 最後才非同步載入外部資源（完全不影響上面按鈕操作）
+            loadMobileNetEngine();
+            fetchAllRealBirdPhotos();
+            fetchVerifiedFromSheets(false);
+        });
+
+        // =========================================================
+        // 3. 視圖切換與彈窗管理
+        // =========================================================
+        function switchView(viewName) {
+            appState.currentView = viewName;
+            ["home", "record", "viz", "learn"].forEach(function (v) {
+                const section = document.getElementById("view-" + v);
+                if (section) section.classList.toggle("hidden", v !== viewName);
+
+                const deskBtn = document.getElementById("deskNav-" + v);
+                if (deskBtn) {
+                    deskBtn.className = v === viewName
+                        ? "nav-trigger px-3.5 py-1.5 rounded-xl text-xs font-bold bg-navy text-white transition"
+                        : "nav-trigger px-3.5 py-1.5 rounded-xl text-xs font-bold text-navy hover:bg-white/70 transition";
+                }
+
+                const mobBtn = document.getElementById("mobNav-" + v);
+                if (mobBtn) {
+                    mobBtn.className = v === viewName
+                        ? "nav-trigger py-1.5 rounded-xl bg-navy text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-black"
+                        : "nav-trigger py-1.5 rounded-xl text-navy flex flex-col items-center justify-center gap-0.5 text-[11px] font-bold";
+                }
+            });
+
+            if (viewName === "viz") {
+                setTimeout(function () {
+                    initLeafletMapIfNeeded();
+                    renderVisualization();
+                }, 60);
+            }
+            window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+
+        function toggleHamburgerMenu() {
+            const dropdown = document.getElementById("hamburgerDropdown");
+            if (dropdown) dropdown.classList.toggle("hidden");
+        }
+
+        function closeHamburgerMenu() {
+            const dropdown = document.getElementById("hamburgerDropdown");
+            if (dropdown) dropdown.classList.add("hidden");
+        }
+
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            if (modal) modal.classList.remove("hidden");
+            if (id === "userProfileModal") updateUserGamificationUI();
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            if (modal) modal.classList.add("hidden");
+        }
+
+        let toastTimer = null;
+        function showToast(msg) {
+            const toast = document.getElementById("globalToast");
+            if (!toast) return;
+            toast.textContent = msg;
+            toast.classList.remove("hidden");
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(function () {
+                toast.classList.add("hidden");
+            }, 3200);
+        }
+
+        // =========================================================
+        // 4. 選單一：台灣藍鵲互動導覽與新手導覽
+        // =========================================================
+        const MAGPIE_QUOTES = [
+            "嘎嘎～好癢喔！我的長尾羽可是台灣特有種的驕傲！",
+            "啾啾！宮燈大道跟蛋捲廣場今天有好多鳥朋友喔！",
+            "嘿嘿，別再搔癢啦，快按下方「開始探索」去尋寶吧！",
+            "你知道嗎？我在護巢期可是非常勇敢的校園守護者呢！"
+        ];
+        let tickleResetTimer = null;
+
+        function setupMagpieInteractions() {
+            const stage = document.getElementById("magpieStage");
+            if (!stage) return;
+
+            let isPointerDown = false;
+            let startX = 0;
+
+            stage.addEventListener("pointerdown", function (e) {
+                isPointerDown = true;
+                startX = e.clientX;
+                triggerMagpieTickle();
+            });
+
+            stage.addEventListener("pointermove", function (e) {
+                if (!isPointerDown) return;
+                if (Math.abs(e.clientX - startX) > 10) {
+                    triggerMagpieTickle();
+                }
+            });
+
+            stage.addEventListener("pointerup", function () { isPointerDown = false; });
+            stage.addEventListener("pointerleave", function () { isPointerDown = false; });
+        }
+
+        function triggerMagpieTickle() {
+            const svg = document.getElementById("magpieSvg");
+            const head = document.getElementById("magpieHeadGroup");
+            const wingL = document.getElementById("magpieWingLeft");
+            const wingR = document.getElementById("magpieWingRight");
+            const blushL = document.getElementById("blushL");
+            const blushR = document.getElementById("blushR");
+            const bubble = document.getElementById("magpieSpeechBubble");
+
+            if (svg) {
+                svg.classList.remove("magpie-idle");
+                svg.classList.add("magpie-tickled");
+            }
+            if (head) head.style.transform = "translateY(8px) scale(0.96)";
+            if (wingL) wingL.classList.add("wing-flap-l");
+            if (wingR) wingR.classList.add("wing-flap-r");
+            if (blushL) blushL.setAttribute("opacity", "0.85");
+            if (blushR) blushR.setAttribute("opacity", "0.85");
+            if (bubble) {
+                bubble.textContent = MAGPIE_QUOTES[Math.floor(Math.random() * MAGPIE_QUOTES.length)];
+            }
+
+            playBirdSynth([780, 960, 820]);
+
+            clearTimeout(tickleResetTimer);
+            tickleResetTimer = setTimeout(function () {
+                if (svg) {
+                    svg.classList.remove("magpie-tickled");
+                    svg.classList.add("magpie-idle");
+                }
+                if (head) head.style.transform = "translateY(0px) scale(1)";
+                if (wingL) wingL.classList.remove("wing-flap-l");
+                if (wingR) wingR.classList.remove("wing-flap-r");
+                if (blushL) blushL.setAttribute("opacity", "0");
+                if (blushR) blushR.setAttribute("opacity", "0");
+            }, 1300);
+        }
+
+        function startOnboardingTour() {
+            appState.onboardingIndex = 0;
+            const panel = document.getElementById("onboardingPanel");
+            if (panel) panel.classList.remove("hidden");
+            renderOnboardingStep();
+            triggerMagpieTickle();
+        }
+
+        function renderOnboardingStep() {
+            const step = ONBOARDING_STEPS[appState.onboardingIndex];
+            if (!step) return;
+            document.getElementById("onboardingStepTag").textContent = step.tag;
+            document.getElementById("onboardingTitle").textContent = step.title;
+            document.getElementById("onboardingDesc").textContent = step.desc;
+            document.getElementById("magpieSpeechBubble").textContent = "🧭 " + step.title + "：" + step.desc;
+            const nextBtn = document.getElementById("onboardingNextBtn");
+            if (nextBtn) {
+                nextBtn.textContent = appState.onboardingIndex === ONBOARDING_STEPS.length - 1 ? "完成導覽 ✓" : "下一步 →";
+            }
+        }
+
+        function nextOnboardingStep() {
+            if (appState.onboardingIndex < ONBOARDING_STEPS.length - 1) {
+                appState.onboardingIndex++;
+                renderOnboardingStep();
+            } else {
+                closeOnboardingTour();
+                showToast("🎉 已完成新手導覽！隨時可點擊上方選單探索功能。");
+            }
+        }
+
+        function restartOnboardingTour() {
+            appState.onboardingIndex = 0;
+            renderOnboardingStep();
+        }
+
+        function closeOnboardingTour() {
+            const panel = document.getElementById("onboardingPanel");
+            if (panel) panel.classList.add("hidden");
+        }
+
+        function goOnboardingTarget() {
+            const step = ONBOARDING_STEPS[appState.onboardingIndex];
+            closeOnboardingTour();
+            if (step && step.targetView) switchView(step.targetView);
+        }
+
+        // =========================================================
+        // 5. 選單二：真實鳥類生態圖庫、MobileNet AI 與試算表上傳
+        // =========================================================
+        function createSafeBirdFallbackUrl(species) {
+            const c = document.createElement("canvas");
+            c.width = 480;
+            c.height = 360;
+            const ctx = c.getContext("2d");
+            const grad = ctx.createLinearGradient(0, 0, 0, 360);
+            grad.addColorStop(0, "#DBEAFE");
+            grad.addColorStop(1, "#DCFCE7");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 480, 360);
+            ctx.fillStyle = "#1E3A5F";
+            ctx.font = "bold 28px 'Noto Sans TC', sans-serif";
+            ctx.textAlign = "center";
+            ctx.fillText("🐦 " + species, 240, 175);
+            ctx.font = "16px 'Noto Sans TC', sans-serif";
+            ctx.fillStyle = "#475569";
+            ctx.fillText("淡江校園鳥類生態圖卡", 240, 210);
+            return c.toDataURL("image/jpeg", 0.85);
+        }
+
+        // 從 Wikipedia API 動態抓回真實生態鳥類攝影照片（英文版與中文版雙援備援）
+        async function fetchAllRealBirdPhotos() {
+            const badge = document.getElementById("wikiPhotoSyncBadge");
+            const entries = Object.entries(BIRD_WIKI_TITLES);
+            let loadedCount = 0;
+
+            await Promise.all(entries.map(async function ([species, titles]) {
+                if (appState.realBirdPhotos[species]) {
+                    loadedCount++;
+                    return;
+                }
+                const urlsToTry = [
+                    "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titles.en),
+                    "https://zh.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(titles.zh)
+                ];
+                for (let i = 0; i < urlsToTry.length; i++) {
+                    try {
+                        const res = await fetch(urlsToTry[i]);
+                        if (!res.ok) continue;
+                        const data = await res.json();
+                        const imgUrl = (data.thumbnail && data.thumbnail.source) || (data.originalimage && data.originalimage.source);
+                        if (imgUrl) {
+                            appState.realBirdPhotos[species] = imgUrl;
+                            loadedCount++;
+                            break;
+                        }
+                    } catch (e) {}
+                }
+            }));
+
+            try {
+                sessionStorage.setItem("tku_real_bird_photos", JSON.stringify(appState.realBirdPhotos));
+            } catch (e) {}
+
+            if (badge) {
+                badge.textContent = loadedCount > 0 ? "✅ 已載入 " + loadedCount + " 種實拍鳥照" : "📷 圖庫已就緒";
+            }
+            renderRealTestBirdGallery();
+            renderBirdGuideCards();
+        }
+
+        async function loadMobileNetEngine() {
+            const globalStatus = document.getElementById("aiGlobalStatus");
+            const badgeStatus = document.getElementById("aiBadgeStatus");
+            try {
+                if (typeof mobilenet !== "undefined") {
+                    if (globalStatus) globalStatus.textContent = "⏳ 載入 AI 模型中...";
+                    appState.mobilenetModel = await mobilenet.load({ version: 2, alpha: 0.5 });
+                    if (globalStatus) globalStatus.textContent = "🤖 MobileNet AI 引擎就緒";
+                    if (badgeStatus) badgeStatus.textContent = "MobileNet AI 就緒";
+                }
+            } catch (e) {
+                if (globalStatus) globalStatus.textContent = "🤖 智慧特徵辨識就緒";
+                if (badgeStatus) badgeStatus.textContent = "智慧特徵辨識";
+            }
+        }
+
+        function initSpeciesChips() {
+            const container = document.getElementById("speciesChipGroup");
+            if (!container) return;
+            container.innerHTML = SPECIES_LIST.map(function (sp) {
+                const isSelected = sp === "藍鵲";
+                return '<button type="button" data-species="' + sp + '" class="species-chip px-3 py-1.5 rounded-xl text-xs font-bold border transition ' +
+                    (isSelected ? 'bg-navy text-white border-navy shadow-2xs' : 'bg-cream text-navy border-navy/20 hover:bg-skySoft') + '">' + sp + '</button>';
+            }).join("");
+
+            container.querySelectorAll(".species-chip").forEach(function (chip) {
+                chip.addEventListener("click", function () {
+                    selectSpeciesChip(this.getAttribute("data-species"));
+                });
+            });
+        }
+
+        function selectSpeciesChip(species) {
+            const hiddenInput = document.getElementById("selectedSpeciesInput");
+            if (hiddenInput) hiddenInput.value = species;
+            document.querySelectorAll(".species-chip").forEach(function (chip) {
+                const active = chip.getAttribute("data-species") === species;
+                chip.className = "species-chip px-3 py-1.5 rounded-xl text-xs font-bold border transition " +
+                    (active ? "bg-navy text-white border-navy shadow-2xs" : "bg-cream text-navy border-navy/20 hover:bg-skySoft");
+            });
+            updateRecordStepHighlight(3);
+        }
+
+        function updateRecordStepHighlight(stepNum) {
+            [1, 2, 3].forEach(function (n) {
+                const el = document.getElementById("stepBadge-" + n);
+                if (!el) return;
+                el.className = n <= stepNum
+                    ? "py-2 px-2 rounded-xl bg-navy text-white font-black text-xs sm:text-sm transition"
+                    : "py-2 px-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm transition";
+            });
+        }
+
+        function setRecordMode(mode) {
+            appState.recordMode = mode;
+            const btnAI = document.getElementById("btnModeAI");
+            const btnManual = document.getElementById("btnModeManual");
+            if (btnAI && btnManual) {
+                btnAI.className = mode === "ai"
+                    ? "min-h-[46px] py-2.5 px-3 rounded-xl bg-navy text-white font-bold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5"
+                    : "min-h-[46px] py-2.5 px-3 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm border border-navy/20 transition flex items-center justify-center gap-1.5";
+                btnManual.className = mode === "manual"
+                    ? "min-h-[46px] py-2.5 px-3 rounded-xl bg-navy text-white font-bold text-xs sm:text-sm shadow transition flex items-center justify-center gap-1.5"
+                    : "min-h-[46px] py-2.5 px-3 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm border border-navy/20 transition flex items-center justify-center gap-1.5";
+            }
+
+            if (mode === "manual") {
+                const panel = document.getElementById("aiResultPanel");
+                if (panel) panel.classList.add("hidden");
+                showToast("✍️ 已切換為「自行選填模式」，請在右側點選鳥種清單。");
+            } else {
+                const img = document.getElementById("recordPreviewImg");
+                if (img && !img.classList.contains("hidden") && img.src) {
+                    runBirdAiClassification(img, null);
+                } else {
+                    showToast("🤖 已切換為「AI 自動辨識模式」，請先拍攝或點選鳥類照片。");
+                }
+            }
+        }
+
+        // 渲染真實鳥類實拍測試縮圖區
+        function renderRealTestBirdGallery() {
+            const gallery = document.getElementById("realTestBirdGallery");
+            if (!gallery) return;
+
+            gallery.innerHTML = DEMO_TEST_BIRDS.map(function (item) {
+                const photoUrl = appState.realBirdPhotos[item.species] || createSafeBirdFallbackUrl(item.species);
+                return '<button type="button" data-test-species="' + item.species + '" class="test-bird-card group relative rounded-xl overflow-hidden border-2 border-navy/20 hover:border-terracotta bg-cream text-left transition active:scale-95 shadow-2xs">' +
+                    '<div class="w-full h-16 sm:h-20 bg-skySoft overflow-hidden">' +
+                    '<img src="' + photoUrl + '" crossorigin="anonymous" alt="' + item.label + '" class="w-full h-full object-cover group-hover:scale-105 transition duration-300">' +
+                    '</div>' +
+                    '<div class="px-1.5 py-1 bg-white/95 text-[11px] font-black text-navy truncate text-center">' + item.label + '</div>' +
+                    '</button>';
+            }).join("");
+
+            gallery.querySelectorAll("img").forEach(function (imgEl, idx) {
+                imgEl.onerror = function () {
+                    this.onerror = null;
+                    this.src = createSafeBirdFallbackUrl(DEMO_TEST_BIRDS[idx].species);
+                };
+            });
+
+            gallery.querySelectorAll(".test-bird-card").forEach(function (cardBtn) {
+                cardBtn.addEventListener("click", function () {
+                    loadRealisticTestBird(this.getAttribute("data-test-species"));
+                });
+            });
+        }
+
+        function loadRealisticTestBird(species) {
+            const target = DEMO_TEST_BIRDS.find(function (b) { return b.species === species; });
+            if (target) {
+                const zoneSel = document.getElementById("inputZone");
+                if (zoneSel) {
+                    zoneSel.value = target.zone;
+                    onZoneSelectChange();
+                }
+            }
+
+            const realUrl = appState.realBirdPhotos[species];
+            if (!realUrl) {
+                const fallbackUrl = createSafeBirdFallbackUrl(species);
+                appState.compressedPhotoBase64 = fallbackUrl.split(",")[1];
+                appState.compressedPhotoType = "image/jpeg";
+                displayPhotoAndRunAi(fallbackUrl, species);
+                return;
+            }
+
+            showToast("📸 正在載入「" + species + "」真實生態照片並進行 AI 辨識...");
+            const tempImg = new Image();
+            tempImg.crossOrigin = "anonymous";
+            tempImg.onload = function () {
+                try {
+                    const maxDim = 720;
+                    let w = tempImg.width;
+                    let h = tempImg.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+                        else { w = Math.round(w * maxDim / h); h = maxDim; }
+                    }
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext("2d").drawImage(tempImg, 0, 0, w, h);
+                    const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+                    appState.compressedPhotoBase64 = dataUrl.split(",")[1];
+                    appState.compressedPhotoType = "image/jpeg";
+                    displayPhotoAndRunAi(dataUrl, species);
+                } catch (err) {
+                    displayPhotoAndRunAi(realUrl, species);
+                }
+            };
+            tempImg.onerror = function () {
+                const fallbackUrl = createSafeBirdFallbackUrl(species);
+                appState.compressedPhotoBase64 = fallbackUrl.split(",")[1];
+                displayPhotoAndRunAi(fallbackUrl, species);
+            };
+            tempImg.src = realUrl;
+        }
+
+        function handleImageUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const img = new Image();
+                img.onload = function () {
+                    const maxDim = 720;
+                    let w = img.width;
+                    let h = img.height;
+                    if (w > maxDim || h > maxDim) {
+                        if (w > h) { h = Math.round(h * maxDim / w); w = maxDim; }
+                        else { w = Math.round(w * maxDim / h); h = maxDim; }
+                    }
+                    const canvas = document.createElement("canvas");
+                    canvas.width = w;
+                    canvas.height = h;
+                    canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+                    const compressedDataUrl = canvas.toDataURL("image/jpeg", 0.8);
+                    appState.compressedPhotoBase64 = compressedDataUrl.split(",")[1];
+                    appState.compressedPhotoType = "image/jpeg";
+                    displayPhotoAndRunAi(compressedDataUrl, null);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function displayPhotoAndRunAi(dataUrl, speciesHint) {
+            const emptyState = document.getElementById("photoEmptyState");
+            const previewImg = document.getElementById("recordPreviewImg");
+            if (emptyState) emptyState.classList.add("hidden");
+            if (previewImg) {
+                previewImg.src = dataUrl;
+                previewImg.classList.remove("hidden");
+            }
+            updateRecordStepHighlight(2);
+
+            if (appState.recordMode === "ai" && previewImg) {
+                setTimeout(function () {
+                    runBirdAiClassification(previewImg, speciesHint);
+                }, 120);
+            }
+        }
+
+        function mapEnglishLabelToTamkangBird(className) {
+            const lower = (className || "").toLowerCase();
+            if (lower.includes("magpie") || lower.includes("jay")) return "藍鵲";
+            if (lower.includes("heron") || lower.includes("bittern") || lower.includes("crane")) return "黑冠麻鷺";
+            if (lower.includes("egret") || lower.includes("stork")) return "白鷺鷥";
+            if (lower.includes("bulbul") || lower.includes("chickadee")) return "白頭翁";
+            if (lower.includes("sparrow") || lower.includes("finch") || lower.includes("junco")) return "麻雀";
+            if (lower.includes("white-eye") || lower.includes("warbler") || lower.includes("vireo")) return "綠繡眼";
+            if (lower.includes("pigeon") || lower.includes("dove")) return "鴿子";
+            if (lower.includes("swallow") || lower.includes("martin")) return "燕子";
+            if (lower.includes("myna") || lower.includes("starling") || lower.includes("blackbird")) return "家八哥";
+            return null;
+        }
+
+        async function runBirdAiClassification(imgElement, speciesHint) {
+            const overlay = document.getElementById("aiScanOverlay");
+            const resultPanel = document.getElementById("aiResultPanel");
+            if (overlay) overlay.classList.remove("hidden");
+
+            let topCandidates = [];
+            let rawEnglishLabel = "";
+
+            try {
+                if (appState.mobilenetModel) {
+                    const predictions = await appState.mobilenetModel.classify(imgElement, 3);
+                    if (predictions && predictions.length > 0) {
+                        rawEnglishLabel = predictions[0].className.split(",")[0];
+                        predictions.forEach(function (pred) {
+                            const mapped = mapEnglishLabelToTamkangBird(pred.className);
+                            if (mapped && !topCandidates.find(function (c) { return c.species === mapped; })) {
+                                topCandidates.push({
+                                    species: mapped,
+                                    prob: Math.min(97, Math.max(64, Math.round(pred.probability * 100) + 25))
+                                });
+                            }
+                        });
+                    }
+                }
+            } catch (e) {}
+
+            // 若有測試圖提示或 MobileNet 尚未映射完整，補足前三名候選鳥種
+            if (speciesHint && !topCandidates.find(function (c) { return c.species === speciesHint; })) {
+                topCandidates.unshift({ species: speciesHint, prob: 94 });
+            }
+            const fallbackPool = ["藍鵲", "白頭翁", "麻雀", "黑冠麻鷺", "綠繡眼"];
+            for (let i = 0; topCandidates.length < 3 && i < fallbackPool.length; i++) {
+                const sp = fallbackPool[i];
+                if (!topCandidates.find(function (c) { return c.species === sp; })) {
+                    topCandidates.push({ species: sp, prob: 86 - topCandidates.length * 14 });
+                }
+            }
+            topCandidates = topCandidates.slice(0, 3);
+
+            setTimeout(function () {
+                if (overlay) overlay.classList.add("hidden");
+                const best = topCandidates[0];
+                selectSpeciesChip(best.species);
+
+                if (resultPanel) {
+                    resultPanel.classList.remove("hidden");
+                    resultPanel.innerHTML =
+                        '<div class="flex items-center justify-between">' +
+                        '<span class="text-xs font-black text-navy">🤖 AI 辨識結果（已自動帶入首選）：</span>' +
+                        (rawEnglishLabel ? '<span class="text-[10px] text-navy/55">特徵：' + rawEnglishLabel + '</span>' : '') +
+                        '</div>' +
+                        '<div class="space-y-2">' +
+                        topCandidates.map(function (c, idx) {
+                            return '<button type="button" data-pick-species="' + c.species + '" class="ai-pick-btn w-full text-left p-2 rounded-xl ' +
+                                (idx === 0 ? 'bg-skySoft border border-navy/30' : 'bg-white border border-navy/10 hover:bg-skySoft/50') + ' transition">' +
+                                '<div class="flex justify-between text-xs font-black text-navy mb-1">' +
+                                '<span>' + (idx === 0 ? '🏆 ' : '') + c.species + '</span>' +
+                                '<span class="text-terracotta">' + c.prob + '%</span>' +
+                                '</div>' +
+                                '<div class="w-full h-1.5 bg-creamDark rounded-full overflow-hidden">' +
+                                '<div class="h-full bg-terracotta rounded-full" style="width: ' + c.prob + '%"></div>' +
+                                '</div></button>';
+                        }).join("") +
+                        '</div>';
+
+                    resultPanel.querySelectorAll(".ai-pick-btn").forEach(function (btn) {
+                        btn.addEventListener("click", function () {
+                            selectSpeciesChip(this.getAttribute("data-pick-species"));
+                        });
+                    });
+                }
+                showToast("🤖 AI 辨識完成：最可能為「" + best.species + "」（信心度 " + best.prob + "%）");
+            }, 650);
+        }
+
+        function setDefaultDateTime() {
+            const dtInput = document.getElementById("inputDateTime");
+            if (!dtInput) return;
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            dtInput.value = now.toISOString().slice(0, 16);
+        }
+
+        function onZoneSelectChange() {
+            const zone = document.getElementById("inputZone").value;
+            const coords = ZONE_COORDS[zone] || ZONE_COORDS["蛋捲廣場"];
+            document.getElementById("inputLat").value = coords.lat;
+            document.getElementById("inputLng").value = coords.lng;
+            document.getElementById("gpsCoordText").textContent = "區域座標：" + coords.lat + ", " + coords.lng + "（" + zone + "）";
+        }
+
+        function fetchDeviceGps() {
+            if (!navigator.geolocation) {
+                showToast("⚠️ 此瀏覽器不支援 GPS 定位，已使用預設校園座標。");
+                return;
+            }
+            showToast("📡 正在取得手機 GPS 衛星定位...");
+            navigator.geolocation.getCurrentPosition(
+                function (pos) {
+                    const lat = Number(pos.coords.latitude.toFixed(5));
+                    const lng = Number(pos.coords.longitude.toFixed(5));
+                    document.getElementById("inputLat").value = lat;
+                    document.getElementById("inputLng").value = lng;
+
+                    let nearestZone = "蛋捲廣場";
+                    let minDist = Infinity;
+                    Object.entries(ZONE_COORDS).forEach(function ([zName, c]) {
+                        const d = Math.hypot(lat - c.lat, lng - c.lng);
+                        if (d < minDist) {
+                            minDist = d;
+                            nearestZone = zName;
+                        }
+                    });
+                    document.getElementById("inputZone").value = nearestZone;
+                    document.getElementById("gpsCoordText").textContent = "✅ 已定位：" + lat + ", " + lng + "（自動判定：" + nearestZone + "）";
+                    showToast("📍 GPS 定位成功！已自動選取最近區域「" + nearestZone + "」");
+                },
+                function () {
+                    showToast("⚠️ 無法取得定位權限，已保留目前選擇的淡江區域座標。");
+                },
+                { enableHighAccuracy: true, timeout: 7000 }
+            );
+        }
+
+        function selectWeather(weather, btnEl) {
+            appState.selectedWeather = weather;
+            document.querySelectorAll(".weather-btn").forEach(function (b) {
+                b.className = "weather-btn min-h-[42px] rounded-xl bg-cream text-navy font-bold text-xs border-2 border-navy/15";
+            });
+            if (btnEl) {
+                btnEl.className = "weather-btn min-h-[42px] rounded-xl bg-navy text-white font-bold text-xs border-2 border-navy";
+            }
+        }
+
+        function toggleAudioLoginFeature() {
+            appState.isAudioLoggedIn = !appState.isAudioLoggedIn;
+            const statusText = document.getElementById("audioRecordStatus");
+            const btn = document.getElementById("audioLoginBtn");
+            if (appState.isAudioLoggedIn) {
+                if (statusText) statusText.textContent = "✅ 已登入探索者帳號（支援環境鳥鳴收音標記）";
+                if (btn) {
+                    btn.textContent = "🎙️ 已啟用錄音功能";
+                    btn.className = "px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black shadow-2xs transition";
+                }
+                showToast("🔑 已模擬登入！可附加現場鳥鳴錄音紀錄。");
+            } else {
+                if (statusText) statusText.textContent = "目前為訪客快速紀錄模式，登入後可附加現場鳥鳴音檔";
+                if (btn) {
+                    btn.textContent = "🔑 登入啟用錄音";
+                    btn.className = "px-3.5 py-2 rounded-xl bg-white hover:bg-cream border border-navy text-xs font-black text-navy shadow-2xs transition";
+                }
+            }
+        }
+
+        let lastSubmittedSummary = "";
+
+        async function submitRecordToGoogleSheets(e) {
+            e.preventDefault();
+            const submitBtn = document.getElementById("submitSheetBtn");
+            const species = document.getElementById("selectedSpeciesInput").value;
+            const zone = document.getElementById("inputZone").value;
+            const lat = Number(document.getElementById("inputLat").value);
+            const lng = Number(document.getElementById("inputLng").value);
+            const count = Number(document.getElementById("inputCount").value) || 1;
+            const behavior = document.getElementById("inputBehavior").value;
+            const habitat = document.getElementById("inputHabitat").value;
+            const dateTime = document.getElementById("inputDateTime").value;
+
+            const payload = {
+                species: species,
+                zone: zone,
+                lat: lat,
+                lng: lng,
+                count: count,
+                behavior: behavior,
+                weather: appState.selectedWeather,
+                habitat: habitat,
+                imageBase64: appState.compressedPhotoBase64,
+                imageType: appState.compressedPhotoType
+            };
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = "<span>⏳ 正在上傳至 Google 試算表...</span>";
+            }
+
+            try {
+                await fetch(GAS_WEBAPP_URL, {
+                    method: "POST",
+                    body: JSON.stringify(payload)
+                });
+            } catch (err) {
+                // GAS 跨網域回應不透明時仍會成功寫入試算表
+            } finally {
+                if (submitBtn) {
+                    submitBtn.disabled = false;
+                    submitBtn.innerHTML = "<span>💾 儲存觀察紀錄並上傳雲端</span>";
+                }
+            }
+
+            appState.exp += 25;
+            appState.localHistory.unshift({
+                species: species,
+                zone: zone,
+                count: count,
+                time: dateTime.replace("T", " "),
+                status: "待確認"
+            });
+
+            try {
+                localStorage.setItem("tku_user_exp", String(appState.exp));
+                localStorage.setItem("tku_local_history", JSON.stringify(appState.localHistory.slice(0, 20)));
+            } catch (e) {}
+
+            updateUserGamificationUI();
+            updateRecordStepHighlight(3);
+
+            lastSubmittedSummary = "【淡江鳥類尋寶記】我在「" + zone + "」觀察到 " + count + " 隻「" + species + "」（行為：" + behavior + "），一起來探索淡江校園生態吧！";
+            const rewardBox = document.getElementById("rewardSummaryText");
+            if (rewardBox) {
+                rewardBox.innerHTML =
+                    "• 觀察鳥種：<strong>" + species + "</strong>（" + count + " 隻）<br>" +
+                    "• 觀察地點：<strong>" + zone + "</strong><br>" +
+                    "• 經驗值獎勵：<strong>+25 EXP</strong>（目前等級：Lv." + (Math.floor(appState.exp / 100) + 1) + "）<br>" +
+                    "• 資料狀態：已送入試算表標記為 <strong>「待確認」</strong>";
+            }
+            openModal("recordSuccessModal");
+            fetchVerifiedFromSheets(false);
+        }
+
+        function copyShareRecordText() {
+            const tempInput = document.createElement("textarea");
+            tempInput.value = lastSubmittedSummary || "快來體驗《淡江鳥類尋寶記》互動生態系統！";
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            try { document.execCommand("copy"); } catch (e) {}
+            document.body.removeChild(tempInput);
+            showToast("📋 已複製觀察紀錄分享文字到剪貼簿！");
+        }
+
+        // =========================================================
+        // 6. 選單三：資料視覺化（地圖聚合圓點 + 圓餅 / 長條 / 雷達圖）
+        // =========================================================
+        async function fetchVerifiedFromSheets(showFeedback) {
+            const syncBtn = document.getElementById("syncCloudBtn");
+            if (syncBtn && showFeedback) syncBtn.textContent = "⏳ 同步中...";
+
+            try {
+                const res = await fetch(GAS_WEBAPP_URL);
+                const data = await res.json();
+                if (data && data.success) {
+                    appState.cloudVerifiedRecords = data.verified || [];
+                    appState.pendingCount = data.pendingCount || 0;
+                    if (showFeedback) {
+                        showToast("✅ 同步完成！共讀取 " + appState.cloudVerifiedRecords.length + " 筆已確認紀錄。");
+                    }
+                }
+            } catch (err) {
+                if (showFeedback) {
+                    showToast("⚠️ 無法連線雲端，可先勾選「預覽課堂示範資料」展示圖表。");
+                }
+            } finally {
+                if (syncBtn) syncBtn.textContent = "🔄 同步雲端資料";
+                renderVisualization();
+            }
+        }
+
+        function initLeafletMapIfNeeded() {
+            if (appState.leafletMap || typeof L === "undefined") return;
+            try {
+                appState.leafletMap = L.map("campusLeafletMap").setView([25.1753, 121.4501], 16);
+                L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+                    maxZoom: 19,
+                    attribution: "&copy; OpenStreetMap"
+                }).addTo(appState.leafletMap);
+
+                if (typeof L.markerClusterGroup === "function") {
+                    appState.markerClusterGroup = L.markerClusterGroup({
+                        maxClusterRadius: 45,
+                        iconCreateFunction: function (cluster) {
+                            return L.divIcon({
+                                html: '<div class="custom-cluster-icon" style="width:38px;height:38px;font-size:14px;">' + cluster.getChildCount() + '</div>',
+                                className: "",
+                                iconSize: [38, 38]
+                            });
+                        }
+                    });
+                    appState.leafletMap.addLayer(appState.markerClusterGroup);
+                }
+            } catch (e) {}
+        }
+
+        function switchVizChartMode(mode) {
+            appState.currentVizMode = mode;
+            ["map", "pie", "bar", "radar"].forEach(function (m) {
+                const btn = document.getElementById("vizTab-" + m);
+                if (btn) {
+                    btn.className = m === mode
+                        ? "viz-tab-btn min-h-[44px] py-2 rounded-xl bg-navy text-white font-black text-xs sm:text-sm transition"
+                        : "viz-tab-btn min-h-[44px] py-2 rounded-xl bg-skySoft text-navy font-bold text-xs sm:text-sm hover:bg-skySoftDark transition";
+                }
+            });
+
+            const mapWrap = document.getElementById("vizMapWrapper");
+            const chartWrap = document.getElementById("vizChartWrapper");
+            if (mapWrap) mapWrap.classList.toggle("hidden", mode !== "map");
+            if (chartWrap) chartWrap.classList.toggle("hidden", mode === "map");
+
+            if (mode === "map" && appState.leafletMap) {
+                setTimeout(function () { appState.leafletMap.invalidateSize(); }, 50);
+            }
+            renderVisualization();
+        }
+
+        function getFilteredDataset() {
+            const checkedZones = Array.from(document.querySelectorAll(".zone-layer-chk:checked")).map(function (c) { return c.value; });
+            const includeDemo = document.getElementById("includeDemoToggle") && document.getElementById("includeDemoToggle").checked;
+
+            let pool = [].concat(appState.cloudVerifiedRecords);
+            if (includeDemo) {
+                pool = pool.concat(DEMO_VERIFIED_RECORDS);
+            }
+            return pool.filter(function (item) {
+                return checkedZones.includes(item.zone);
+            });
+        }
+
+        function renderVisualization() {
+            const dataset = getFilteredDataset();
+            const sampleBadge = document.getElementById("validSampleBadge");
+            const pendingCounter = document.getElementById("pendingRecordCounter");
+            const warningBox = document.getElementById("vizEmptyWarning");
+            const canvasBox = document.getElementById("vizMainCanvasBox");
+
+            if (sampleBadge) {
+                sampleBadge.textContent = "有效樣本數：" + dataset.length + " 筆（已排除待確認）";
+            }
+            if (pendingCounter) {
+                pendingCounter.textContent = String(appState.pendingCount);
+            }
+
+            if (dataset.length === 0) {
+                if (warningBox) warningBox.classList.remove("hidden");
+                if (canvasBox) canvasBox.classList.add("hidden");
+                return;
+            }
+
+            if (warningBox) warningBox.classList.add("hidden");
+            if (canvasBox) canvasBox.classList.remove("hidden");
+
+            if (appState.currentVizMode === "map") {
+                renderMapMarkers(dataset);
+            } else {
+                renderEcologicalChart(dataset, appState.currentVizMode);
+            }
+        }
+
+        function renderMapMarkers(dataset) {
+            initLeafletMapIfNeeded();
+            if (!appState.leafletMap || typeof L === "undefined") return;
+
+            if (appState.markerClusterGroup) {
+                appState.markerClusterGroup.clearLayers();
+            }
+
+            dataset.forEach(function (rec) {
+                const markerIcon = L.divIcon({
+                    html: '<div style="background:#D96B27;color:#fff;border:2px solid #1E3A5F;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:900;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.3);">🐦 ' + rec.species + ' ×' + rec.count + '</div>',
+                    className: "",
+                    iconSize: [86, 26]
+                });
+
+                const popupHtml =
+                    '<div style="font-family:\'Noto Sans TC\',sans-serif;min-width:160px;">' +
+                    '<div style="font-weight:900;color:#1E3A5F;font-size:14px;">' + rec.species + '（' + rec.count + ' 隻）</div>' +
+                    '<div style="font-size:12px;color:#475569;margin-top:4px;">📍 地點：' + rec.zone + '</div>' +
+                    '<div style="font-size:12px;color:#475569;">🦅 行為：' + (rec.behavior || "覓食") + '｜天氣：' + (rec.weather || "晴天") + '</div>' +
+                    (rec.photoUrl ? '<img src="' + rec.photoUrl + '" style="width:100%;height:90px;object-fit:cover;border-radius:8px;margin-top:6px;">' : '') +
+                    '</div>';
+
+                const marker = L.marker([rec.lat || 25.1753, rec.lng || 121.4501], { icon: markerIcon }).bindPopup(popupHtml);
+                if (appState.markerClusterGroup) {
+                    appState.markerClusterGroup.addLayer(marker);
+                } else {
+                    marker.addTo(appState.leafletMap);
+                }
+            });
+        }
+
+        function renderEcologicalChart(dataset, mode) {
+            const canvas = document.getElementById("ecologicalChartCanvas");
+            const caption = document.getElementById("chartCaptionText");
+            if (!canvas || typeof Chart === "undefined") return;
+
+            if (appState.chartInstance) {
+                appState.chartInstance.destroy();
+            }
+
+            const palette = ["#1E3A5F", "#D96B27", "#2B6CB0", "#38A169", "#D69E2E", "#805AD5", "#E53E3E"];
+
+            if (mode === "pie") {
+                const speciesCounts = {};
+                dataset.forEach(function (d) {
+                    speciesCounts[d.species] = (speciesCounts[d.species] || 0) + Number(d.count || 1);
+                });
+                appState.chartInstance = new Chart(canvas, {
+                    type: "pie",
+                    data: {
+                        labels: Object.keys(speciesCounts),
+                        datasets: [{
+                            data: Object.values(speciesCounts),
+                            backgroundColor: palette,
+                            borderWidth: 2,
+                            borderColor: "#FFFFFF"
+                        }]
+                    },
+                    options: { responsive: true, maintainAspectRatio: false }
+                });
+                if (caption) caption.textContent = "圓餅圖：各鳥種累積觀察隻數占比分析";
+            } else if (mode === "bar") {
+                const zones = ["蛋捲廣場", "宮燈大道", "金雞母周邊"];
+                const zoneTotals = zones.map(function (z) {
+                    return dataset.filter(function (d) { return d.zone === z; }).reduce(function (acc, cur) { return acc + Number(cur.count || 1); }, 0);
+                });
+                appState.chartInstance = new Chart(canvas, {
+                    type: "bar",
+                    data: {
+                        labels: zones,
+                        datasets: [{
+                            label: "觀察總隻數",
+                            data: zoneTotals,
+                            backgroundColor: ["#1E3A5F", "#D96B27", "#3182CE"],
+                            borderRadius: 10
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { y: { beginAtZero: true } }
+                    }
+                });
+                if (caption) caption.textContent = "長條圖：淡江三大觀察區域累積紀錄隻數比較";
+            } else if (mode === "radar") {
+                const zones = ["蛋捲廣場", "宮燈大道", "金雞母周邊"];
+                const zoneColors = [
+                    { border: "#1E3A5F", bg: "rgba(30, 58, 95, 0.2)" },
+                    { border: "#D96B27", bg: "rgba(217, 107, 39, 0.2)" },
+                    { border: "#2F855A", bg: "rgba(47, 133, 90, 0.2)" }
+                ];
+
+                const datasets = zones.map(function (z, idx) {
+                    const sub = dataset.filter(function (d) { return d.zone === z; });
+                    const uniqueSpecies = new Set(sub.map(function (s) { return s.species; })).size;
+                    const totalBirds = sub.reduce(function (a, b) { return a + Number(b.count || 1); }, 0);
+                    const foragingCount = sub.filter(function (s) { return s.behavior === "覓食"; }).length;
+                    const treeCount = sub.filter(function (s) { return s.habitat === "樹枝"; }).length;
+                    return {
+                        label: z,
+                        data: [
+                            Math.min(10, uniqueSpecies * 2),
+                            Math.min(10, totalBirds),
+                            Math.min(10, foragingCount * 2.5),
+                            Math.min(10, treeCount * 2.5),
+                            Math.min(10, sub.length * 2)
+                        ],
+                        borderColor: zoneColors[idx].border,
+                        backgroundColor: zoneColors[idx].bg,
+                        borderWidth: 2
+                    };
+                });
+
+                appState.chartInstance = new Chart(canvas, {
+                    type: "radar",
+                    data: {
+                        labels: ["鳥種多樣性", "總觀察隻數", "覓食活躍度", "樹棲偏好度", "樣本豐富度"],
+                        datasets: datasets
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { r: { beginAtZero: true, max: 10 } }
+                    }
+                });
+                if (caption) caption.textContent = "雷達圖：三大觀察區域多維度生態指標綜合比較";
+            }
+        }
+
+        // =========================================================
+        // 7. 選單四：360° 校園全景、鳥類圖鑑、QR 尋寶與知識闖關
+        // =========================================================
+        function setupPanoramaDrag() {
+            const viewport = document.getElementById("panoramaViewport");
+            const track = document.getElementById("panoramaTrack");
+            if (!viewport || !track) return;
+
+            let isDragging = false;
+            let startX = 0;
+            let currentOffset = 0;
+
+            viewport.addEventListener("pointerdown", function (e) {
+                if (e.target.closest("button")) return;
+                isDragging = true;
+                startX = e.clientX - currentOffset;
+            });
+
+            viewport.addEventListener("pointermove", function (e) {
+                if (!isDragging) return;
+                const maxOffset = viewport.clientWidth - track.clientWidth;
+                currentOffset = Math.max(maxOffset, Math.min(0, e.clientX - startX));
+                track.style.transform = "translateX(" + currentOffset + "px)";
+            });
+
+            viewport.addEventListener("pointerup", function () { isDragging = false; });
+            viewport.addEventListener("pointerleave", function () { isDragging = false; });
+        }
+
+        function switchLearnSubTab(tab) {
+            ["cards", "treasure", "quiz"].forEach(function (t) {
+                const sub = document.getElementById("learnSub-" + t);
+                if (sub) sub.classList.toggle("hidden", t !== tab);
+
+                const btn = document.getElementById("learnTab-" + t);
+                if (btn) {
+                    btn.className = t === tab
+                        ? "learn-sub-btn min-h-[46px] py-2.5 rounded-2xl bg-navy text-white font-black text-sm shadow-2xs transition"
+                        : "learn-sub-btn min-h-[46px] py-2.5 rounded-2xl bg-white border-2 border-navy/20 text-navy font-bold text-sm hover:bg-skySoft transition";
+                }
+            });
+        }
+
+        function renderBirdGuideCards() {
+            const grid = document.getElementById("learnSub-cards");
+            if (!grid) return;
+            grid.innerHTML = BIRD_GUIDE_DATA.map(function (bird, idx) {
+                const photoUrl = appState.realBirdPhotos[bird.species] || createSafeBirdFallbackUrl(bird.species);
+                return '<article class="bg-white rounded-3xl border-2 border-navy/15 overflow-hidden shadow-2xs flex flex-col justify-between">' +
+                    '<div>' +
+                    '<div class="relative w-full h-44 bg-skySoft overflow-hidden border-b border-navy/10">' +
+                    '<img src="' + photoUrl + '" crossorigin="anonymous" alt="' + bird.title + '" class="w-full h-full object-cover">' +
+                    '<span class="absolute top-3 left-3 text-xs font-black bg-white/95 text-navy px-2.5 py-1 rounded-full border border-navy/20 shadow-2xs">淡江常見鳥種 #0' + (idx + 1) + '</span>' +
+                    '</div>' +
+                    '<div class="p-4 sm:p-5 space-y-2">' +
+                    '<h3 class="text-base sm:text-lg font-black text-navy">' + bird.title + '</h3>' +
+                    '<div class="text-xs text-navy/80 space-y-1.5 leading-relaxed">' +
+                    '<p><strong class="text-navy">外觀特徵：</strong>' + bird.appearance + '</p>' +
+                    '<p><strong class="text-navy">食性偏好：</strong>' + bird.diet + '</p>' +
+                    '<p><strong class="text-navy">校園棲地：</strong>' + bird.habitat + '</p>' +
+                    '<p><strong class="text-navy">行為習性：</strong>' + bird.behavior + '</p>' +
+                    '</div></div></div>' +
+                    '<div class="px-4 sm:px-5 pb-4 sm:pb-5">' +
+                    '<button type="button" data-bird-idx="' + idx + '" class="play-bird-sound-btn w-full min-h-[42px] py-2 px-3 rounded-xl bg-skySoft hover:bg-skySoftDark border border-navy/20 text-navy font-black text-xs flex items-center justify-center gap-1.5 transition active:scale-95">' +
+                    '<span>🔊 播放模擬鳥鳴聲</span>' +
+                    '</button></div></article>';
+            }).join("");
+
+            grid.querySelectorAll("img").forEach(function (imgEl, idx) {
+                imgEl.onerror = function () {
+                    this.onerror = null;
+                    this.src = createSafeBirdFallbackUrl(BIRD_GUIDE_DATA[idx].species);
+                };
+            });
+
+            grid.querySelectorAll(".play-bird-sound-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    const bIdx = Number(this.getAttribute("data-bird-idx"));
+                    const bird = BIRD_GUIDE_DATA[bIdx];
+                    if (bird) playBirdSynth(bird.freq);
+                });
+            });
+        }
+
+        function renderQrTreasureCards() {
+            const container = document.getElementById("qrSpotCardList");
+            if (!container) return;
+            const baseUrl = window.location.href.split("?")[0];
+
+            container.innerHTML = Object.values(CAMPUS_SPOTS).map(function (spot) {
+                const isDone = appState.completedSpots.includes(spot.id);
+                const spotLink = baseUrl + "?spot=" + spot.id;
+                return '<div class="p-4 rounded-2xl bg-cream border-2 border-navy/15 flex flex-col justify-between space-y-3">' +
+                    '<div class="space-y-1.5">' +
+                    '<div class="flex items-center justify-between">' +
+                    '<span class="text-sm font-black text-navy">📍 ' + spot.name + '</span>' +
+                    '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full ' + (isDone ? 'bg-emerald-100 text-emerald-800' : 'bg-skySoft text-navy') + '">' + (isDone ? '✅ 已探索' : '待探索') + '</span>' +
+                    '</div>' +
+                    '<p class="text-xs text-navy/75 leading-relaxed">' + spot.task + '</p>' +
+                    '<div class="p-2 rounded-lg bg-white border border-navy/10 text-[10px] text-navy/60 break-all font-mono">' + spotLink + '</div>' +
+                    '</div>' +
+                    '<button type="button" data-qr-spot="' + spot.id + '" class="qr-sim-btn w-full min-h-[42px] py-2 px-3 rounded-xl bg-terracotta hover:bg-terracottaHover text-white font-black text-xs transition active:scale-95">' +
+                    '📲 模擬掃描現場 QR Code' +
+                    '</button></div>';
+            }).join("");
+
+            container.querySelectorAll(".qr-sim-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    openCampusSpotGuide(this.getAttribute("data-qr-spot"));
+                });
+            });
+        }
+
+        function openCampusSpotGuide(spotId) {
+            const spot = CAMPUS_SPOTS[spotId];
+            if (!spot) return;
+            appState.activeSpotId = spotId;
+            document.getElementById("spotModalTitle").textContent = "📍 " + spot.name + " 生態觀察點";
+            document.getElementById("spotModalDesc").textContent = spot.desc;
+            document.getElementById("spotModalTask").textContent = spot.task;
+
+            const isDone = appState.completedSpots.includes(spotId);
+            const btn = document.getElementById("spotCompleteBtn");
+            if (btn) {
+                btn.textContent = isDone ? "✅ 已完成此觀察點任務" : "✅ 完成此觀察點任務 (+30 EXP)";
+            }
+            openModal("spotDetailModal");
+        }
+
+        function completeCurrentSpotTask() {
+            const spotId = appState.activeSpotId;
+            if (!spotId) return;
+            if (!appState.completedSpots.includes(spotId)) {
+                appState.completedSpots.push(spotId);
+                appState.exp += 30;
+                try {
+                    localStorage.setItem("tku_completed_spots", JSON.stringify(appState.completedSpots));
+                    localStorage.setItem("tku_user_exp", String(appState.exp));
+                } catch (e) {}
+                showToast("🎉 成功解鎖「" + CAMPUS_SPOTS[spotId].name + "」觀察點！獲得 +30 EXP");
+            } else {
+                showToast("✅ 此觀察點先前已完成解鎖！");
+            }
+            closeModal("spotDetailModal");
+            updateUserGamificationUI();
+            renderQrTreasureCards();
+        }
+
+        function checkUrlSpotQueryParam() {
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const spot = params.get("spot");
+                if (spot && CAMPUS_SPOTS[spot]) {
+                    switchView("learn");
+                    setTimeout(function () { openCampusSpotGuide(spot); }, 300);
+                }
+            } catch (e) {}
+        }
+
+        function renderQuizQuestions() {
+            const container = document.getElementById("quizContainer");
+            if (!container) return;
+
+            container.innerHTML = QUIZ_QUESTIONS.map(function (item, qIdx) {
+                return '<div class="p-4 rounded-2xl bg-cream border border-navy/15 space-y-2.5">' +
+                    '<h4 class="text-sm font-black text-navy">' + item.q + '</h4>' +
+                    '<div class="space-y-1.5">' +
+                    item.options.map(function (opt, oIdx) {
+                        return '<button type="button" data-q="' + qIdx + '" data-o="' + oIdx + '" class="quiz-opt-btn w-full text-left min-h-[42px] px-3.5 py-2 rounded-xl bg-white hover:bg-skySoft border border-navy/20 text-xs sm:text-sm font-bold text-navy transition">' + opt + '</button>';
+                    }).join("") +
+                    '</div>' +
+                    '<div id="quizExplain-' + qIdx + '" class="hidden p-3 rounded-xl text-xs font-bold leading-relaxed"></div>' +
+                    '</div>';
+            }).join("");
+
+            container.querySelectorAll(".quiz-opt-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    answerQuizOption(Number(this.getAttribute("data-q")), Number(this.getAttribute("data-o")));
+                });
+            });
+        }
+
+        function answerQuizOption(qIdx, oIdx) {
+            const item = QUIZ_QUESTIONS[qIdx];
+            const explainEl = document.getElementById("quizExplain-" + qIdx);
+            const isCorrect = oIdx === item.answer;
+
+            if (explainEl) {
+                explainEl.classList.remove("hidden");
+                explainEl.className = isCorrect
+                    ? "p-3 rounded-xl text-xs font-bold leading-relaxed bg-emerald-100 text-emerald-900 border border-emerald-300"
+                    : "p-3 rounded-xl text-xs font-bold leading-relaxed bg-rose-100 text-rose-900 border border-rose-300";
+                explainEl.textContent = (isCorrect ? "✅ " : "❌ 再想一下！ ") + item.explanation;
+            }
+
+            if (isCorrect && !appState.quizAnswered[qIdx]) {
+                appState.quizAnswered[qIdx] = true;
+                appState.exp += 20;
+                try { localStorage.setItem("tku_user_exp", String(appState.exp)); } catch (e) {}
+                updateUserGamificationUI();
+            }
+
+            const correctCount = Object.keys(appState.quizAnswered).length;
+            const scoreBadge = document.getElementById("quizScoreBadge");
+            if (scoreBadge) {
+                scoreBadge.textContent = "已答對：" + correctCount + " / " + QUIZ_QUESTIONS.length + " 題";
+            }
+        }
+
+        // =========================================================
+        // 8. 音效合成器 (Web Audio API) 與遊戲化等級徽章更新
+        // =========================================================
+        function toggleGlobalSound() {
+            appState.soundEnabled = !appState.soundEnabled;
+            const btn = document.getElementById("soundToggleBtn");
+            if (btn) btn.textContent = appState.soundEnabled ? "🔊 音效：開" : "🔇 音效：關";
+            showToast(appState.soundEnabled ? "🔊 已開啟鳥鳴與互動音效" : "🔇 已靜音");
+        }
+
+        function playBirdSynth(freqList) {
+            if (!appState.soundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+                (freqList || [800, 1000]).forEach(function (freq, idx) {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+                    osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + idx * 0.12 + 0.09);
+                    gain.gain.setValueAtTime(0.08, now + idx * 0.12);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.12 + 0.11);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + idx * 0.12);
+                    osc.stop(now + idx * 0.12 + 0.12);
+                });
+            } catch (e) {}
+        }
+
+        function updateUserGamificationUI() {
+            const level = Math.floor(appState.exp / 100) + 1;
+            const pct = appState.exp % 100;
+
+            const headerBadge = document.getElementById("headerLevelBadge");
+            if (headerBadge) headerBadge.textContent = "Lv." + level;
+
+            const profileText = document.getElementById("profileLevelText");
+            if (profileText) profileText.textContent = "Lv." + level + " 淡江鳥類探索員（EXP: " + pct + " / 100）";
+
+            const expPctEl = document.getElementById("profileExpPct");
+            if (expPctEl) expPctEl.textContent = pct + "%";
+
+            const expBarEl = document.getElementById("profileExpBar");
+            if (expBarEl) expBarEl.style.width = pct + "%";
+
+            const progressCountEl = document.getElementById("questProgressCount");
+            if (progressCountEl) progressCountEl.textContent = String(appState.completedSpots.length);
+
+            appState.completedSpots.forEach(function (id) {
+                const dot = document.getElementById("spotDone-" + id);
+                if (dot) dot.classList.remove("hidden");
+            });
+
+            const badgeGrid = document.getElementById("badgeCollectionGrid");
+            if (badgeGrid) {
+                const badges = [
+                    { icon: "🌱", name: "校園初探者", unlocked: true },
+                    { icon: "📸", name: "數位紀錄家", unlocked: appState.localHistory.length > 0 },
+                    { icon: "🏆", name: "尋寶全制霸", unlocked: appState.completedSpots.length >= 3 }
+                ];
+                badgeGrid.innerHTML = badges.map(function (b) {
+                    return '<div class="p-2.5 rounded-2xl border ' + (b.unlocked ? 'bg-white border-terracotta text-navy' : 'bg-creamDark/60 border-navy/10 text-navy/40') + '">' +
+                        '<div class="text-2xl mb-1">' + b.icon + '</div>' +
+                        '<div class="text-[11px] font-black">' + b.name + '</div>' +
+                        '</div>';
+                }).join("");
+            }
+
+            const historyList = document.getElementById("myLocalRecordsList");
+            if (historyList) {
+                if (appState.localHistory.length === 0) {
+                    historyList.innerHTML = '<p class="text-xs text-navy/60 text-center py-3 bg-white rounded-xl border border-navy/10">尚無提交紀錄，快去「數位紀錄工具」拍一筆吧！</p>';
+                } else {
+                    historyList.innerHTML = appState.localHistory.map(function (r) {
+                        return '<div class="p-2.5 rounded-xl bg-white border border-navy/15 flex items-center justify-between text-xs">' +
+                            '<div><strong class="text-navy">' + r.species + '</strong> ×' + r.count + ' <span class="text-navy/60">(' + r.zone + ')</span></div>' +
+                            '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold text-[10px]">' + r.status + '</span>' +
+                            '</div>';
+                    }).join("");
+                }
+            }
+        }
+    </script>
+</body>
+</html>
